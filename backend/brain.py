@@ -54,11 +54,20 @@ class JarvisBrain:
 
         # 1. Universal Auto-Scroller controls (signature feature from video)
         if any(p in lower for p in ("activate auto scroll", "activate auto-scroll", "start auto scroll", "enable auto scroll", "auto scrolling", "scroll shorts for me")):
-            mode = "smooth" if "smooth" in lower or "read" in lower else "shorts"
             m = re.search(r"every\s+(\d+)\s*s", lower)
-            interval = float(m.group(1)) if m else None
+            if "smooth" in lower or "read" in lower:
+                mode = "smooth"
+                interval = None
+                reply = "Universal scroller is now active in smooth reading mode."
+            elif m:
+                mode = "shorts"
+                interval = float(m.group(1))
+                reply = f"Universal scroller is now active every {int(interval)} seconds."
+            else:
+                mode = "smart_shorts"
+                interval = None
+                reply = "Universal scroller is now active. I will scroll automatically as soon as each Short ends."
             self.scroller.start(mode=mode, interval_sec=interval)
-            reply = "Universal scroller is now active. Enjoy watching!"
             self.speaker.speak(reply)
             return {"intent": "scroller_start", "reply": reply, "action": f"scroller:{mode}"}
 
@@ -104,11 +113,11 @@ class JarvisBrain:
             self.speaker.speak(reply)
             return {"intent": "scroller_smooth", "reply": reply, "action": "scroller:smooth"}
 
-        if "shorts mode" in lower:
-            self.scroller.start(mode="shorts")
-            reply = "Shorts auto-advance mode is now active."
+        if "shorts mode" in lower or "smart mode" in lower:
+            self.scroller.start(mode="smart_shorts")
+            reply = "Smart end-of-short vision mode is now active."
             self.speaker.speak(reply)
-            return {"intent": "scroller_shorts", "reply": reply, "action": "scroller:shorts"}
+            return {"intent": "scroller_shorts", "reply": reply, "action": "scroller:smart_shorts"}
 
         # 2. App & URL launching
         m_open = re.match(r"^(?:open|launch|start)\s+(.+)$", lower)

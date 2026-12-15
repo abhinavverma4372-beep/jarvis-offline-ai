@@ -7,8 +7,8 @@ An offline, voice-controlled **J.A.R.V.I.S.** Windows desktop automation assista
 - **Offline Voice Recognition (`System.Speech`)**: Built-in Windows speech engine listens for commands like `"Activate auto scrolling"`, `"Stop scrolling"`, `"Next short"`, `"Open YouTube Shorts"`, `"Take screenshot"`, `"System status"`, `"Volume up"`.
 - **Offline Jarvis Voice (`pyttsx3` / SAPI5)**: Speaks confirmations aloud (`"Universal scroller is now active. Enjoy watching!"`).
 - **Universal Auto-Scroller**:
-  - **Shorts / Reels Mode**: Advances to the next Short/Reel automatically on an adjustable countdown (`3s–120s`) with instant voice or HUD override (`Next`, `Prev`, `Faster`, `Slower`).
-  - **Smooth Reading Mode**: Continuous smooth scrolling for articles, PDFs, and feeds.
+  - **Auto-End Vision Mode (Default)**: Watches the active Shorts/Reels player in real time (red seek-bar completion/reset + opening-frame loop detection) and scrolls automatically the moment the Short finishes—regardless of whether the Short is 6s or 58s.
+  - **Fixed Timer & Smooth Reading Modes**: Optional interval timer or continuous smooth reading scroll with voice overrides (`Next`, `Prev`, `Faster`, `Slower`).
 - **Desktop Automation & Diagnostics**: App/URL launcher, volume & media key controls, screenshot capture, clipboard reader, and live CPU / RAM / Disk / Battery / Active Window telemetry via `psutil`.
 - **Optional Local LLM (Ollama)**: If `ollama` is running on `127.0.0.1:11434`, conversational queries automatically route to your local model completely offline.
 

@@ -33,11 +33,17 @@ interface Telemetry {
 
 interface ScrollerState {
   active: boolean;
-  mode: "shorts" | "smooth";
+  mode: "smart_shorts" | "shorts" | "smooth";
   interval_sec: number;
   smooth_speed: number;
   countdown: number;
   scrolls_count: number;
+  detector_status: string;
+  elapsed_sec: number;
+  bar_progress: number | null;
+  loop_similarity: number;
+  has_diverged: boolean;
+  last_trigger_reason: string;
 }
 
 interface CommandEntry {
@@ -79,11 +85,17 @@ export function App() {
   });
   const [scroller, setScroller] = useState<ScrollerState>({
     active: false,
-    mode: "shorts",
+    mode: "smart_shorts",
     interval_sec: 12,
     smooth_speed: 4,
     countdown: 12,
     scrolls_count: 0,
+    detector_status: "calibrating",
+    elapsed_sec: 0,
+    bar_progress: null,
+    loop_similarity: 0,
+    has_diverged: false,
+    last_trigger_reason: "",
   });
   const [history, setHistory] = useState<CommandEntry[]>([]);
   const [screenshots, setScreenshots] = useState<string[]>([]);
@@ -305,16 +317,22 @@ export function App() {
                 </button>
 
                 <button
+                  className={`pill-btn ${scroller.mode === "smart_shorts" ? "active" : ""}`}
+                  onClick={() => updateScroller({ mode: "smart_shorts" })}
+                >
+                  Auto-End Vision (Smart)
+                </button>
+                <button
                   className={`pill-btn ${scroller.mode === "shorts" ? "active" : ""}`}
                   onClick={() => updateScroller({ mode: "shorts" })}
                 >
-                  Shorts / Reels Auto-Next
+                  Fixed Timer
                 </button>
                 <button
                   className={`pill-btn ${scroller.mode === "smooth" ? "active" : ""}`}
                   onClick={() => updateScroller({ mode: "smooth" })}
                 >
-                  Smooth Reading Scroll
+                  Smooth Reading
                 </button>
 
                 <button className="btn-ghost" onClick={() => fetch("/api/scroller/prev", { method: "POST" })}>
@@ -325,7 +343,37 @@ export function App() {
                 </button>
               </div>
 
-              {scroller.mode === "shorts" ? (
+              {scroller.mode === "smart_shorts" ? (
+                <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12.5, flexWrap: "wrap", gap: 8 }}>
+                    <span>
+                      Vision Trigger: <b>Scrolls automatically when the Short ends</b>
+                    </span>
+                    <span className="mono" style={{ color: "#67e8f9" }}>
+                      {scroller.active ? scroller.detector_status.toUpperCase() : "IDLE"} · {scroller.elapsed_sec}s
+                    </span>
+                  </div>
+                  <div className="metric-grid">
+                    <div className="metric-box">
+                      <div className="metric-label">Red Seek Bar</div>
+                      <div className="metric-val" style={{ fontSize: 18 }}>
+                        {scroller.bar_progress !== null ? `${scroller.bar_progress}%` : "Auto-Loop"}
+                      </div>
+                    </div>
+                    <div className="metric-box">
+                      <div className="metric-label">Opening Frame Match</div>
+                      <div className="metric-val" style={{ fontSize: 18 }}>
+                        {scroller.loop_similarity}%
+                      </div>
+                    </div>
+                  </div>
+                  {scroller.last_trigger_reason && (
+                    <div className="mono" style={{ fontSize: 11.5, color: "#6ee7b7" }}>
+                      Last trigger: {scroller.last_trigger_reason}
+                    </div>
+                  )}
+                </div>
+              ) : scroller.mode === "shorts" ? (
                 <div>
                   <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12.5, marginBottom: 6 }}>
                     <span>Auto-advance every <b>{scroller.interval_sec}s</b></span>
