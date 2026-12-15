@@ -1,0 +1,8 @@
+fastapi
+uvicorn
+websockets
+pyautogui
+pyttsx3
+psutil
+sounddevice
+SpeechRecognition

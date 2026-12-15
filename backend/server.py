@@ -1,0 +1,231 @@
+"""FastAPI + WebSocket server powering the offline J.A.R.V.I.S. HUD."""
+
+import asyncio
+import datetime
+import os
+from typing import Any
+
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
+
+from . import automator
+from .brain import JarvisBrain
+from .scroller import UniversalScroller
+from .tts import OfflineSpeaker
+from .voice_listener import OfflineVoiceListener
+
+BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+FRONTEND_DIST = os.path.join(BASE_DIR, "frontend", "dist")
+SCREENSHOT_DIR = os.path.join(BASE_DIR, "screenshots")
+
+app = FastAPI(title="J.A.R.V.I.S. Offline AI Server")
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+class ConnectionManager:
+    def __init__(self) -> None:
+        self.clients: set[WebSocket] = set()
+        self.loop: asyncio.AbstractEventLoop | None = None
+
+    def set_loop(self, loop: asyncio.AbstractEventLoop) -> None:
+        self.loop = loop
+
+    async def connect(self, ws: WebSocket) -> None:
+        await ws.accept()
+        self.clients.add(ws)
+
+    def disconnect(self, ws: WebSocket) -> None:
+        self.clients.discard(ws)
+
+    def broadcast_threadsafe(self, payload: dict[str, Any]) -> None:
+        if not self.loop or not self.clients:
+            return
+        asyncio.run_coroutine_threadsafe(self.broadcast(payload), self.loop)
+
+    async def broadcast(self, payload: dict[str, Any]) -> None:
+        dead: list[WebSocket] = []
+        for ws in list(self.clients):
+            try:
+                await ws.send_json(payload)
+            except Exception:
+                dead.append(ws)
+        for d in dead:
+            self.clients.discard(d)
+
+
+manager = ConnectionManager()
+command_history: list[dict[str, Any]] = []
+
+
+def on_speaker_state(speaking: bool) -> None:
+    manager.broadcast_threadsafe({"type": "speaker", "speaking": speaking, "muted": speaker.muted})
+
+
+def on_scroller_tick(st: dict[str, Any]) -> None:
+    manager.broadcast_threadsafe({"type": "scroller", "scroller": st})
+
+
+speaker = OfflineSpeaker(on_state=on_speaker_state)
+scroller = UniversalScroller(on_tick=on_scroller_tick)
+brain = JarvisBrain(scroller=scroller, speaker=speaker)
+
+
+def record_and_broadcast_command(source: str, user_text: str, result: dict[str, Any], confidence: float = 1.0) -> dict[str, Any]:
+    entry = {
+        "id": len(command_history) + 1,
+        "time": datetime.datetime.now().strftime("%H:%M:%S"),
+        "source": source,
+        "confidence": confidence,
+        "input": user_text,
+        "intent": result["intent"],
+        "reply": result["reply"],
+        "action": result["action"],
+    }
+    command_history.insert(0, entry)
+    del command_history[40:]
+    manager.broadcast_threadsafe({"type": "command_event", "entry": entry, "scroller": scroller.state()})
+    return entry
+
+
+def on_voice_transcript(text: str, confidence: float) -> None:
+    result = brain.handle_command(text)
+    record_and_broadcast_command("voice", text, result, confidence=confidence)
+
+
+def on_voice_status(status: str) -> None:
+    manager.broadcast_threadsafe({"type": "voice_status", "status": status})
+
+
+voice = OfflineVoiceListener(on_transcript=on_voice_transcript, on_status=on_voice_status)
+
+
+@app.on_event("startup")
+async def on_startup() -> None:
+    manager.set_loop(asyncio.get_running_loop())
+
+    async def telemetry_loop() -> None:
+        while True:
+            await asyncio.sleep(1.5)
+            if manager.clients:
+                await manager.broadcast(
+                    {
+                        "type": "telemetry",
+                        "telemetry": automator.get_telemetry(),
+                        "scroller": scroller.state(),
+                        "voice_status": voice.status,
+                        "speaker": {"speaking": speaker.speaking, "muted": speaker.muted},
+                    }
+                )
+
+    asyncio.create_task(telemetry_loop())
+
+
+class CommandBody(BaseModel):
+    text: str
+
+
+class ScrollerBody(BaseModel):
+    active: bool | None = None
+    mode: str | None = None
+    interval_sec: float | None = None
+    smooth_speed: int | None = None
+
+
+class VoiceToggleBody(BaseModel):
+    enabled: bool
+
+
+class TtsBody(BaseModel):
+    muted: bool
+
+
+@app.get("/api/state")
+def get_state() -> dict[str, Any]:
+    os.makedirs(SCREENSHOT_DIR, exist_ok=True)
+    shots = sorted(
+        [f for f in os.listdir(SCREENSHOT_DIR) if f.lower().endswith(".png")],
+        reverse=True,
+    )[:8]
+    return {
+        "telemetry": automator.get_telemetry(),
+        "scroller": scroller.state(),
+        "voice_status": voice.status,
+        "speaker": {"speaking": speaker.speaking, "muted": speaker.muted},
+        "history": command_history,
+        "screenshots": shots,
+    }
+
+
+@app.post("/api/command")
+def post_command(body: CommandBody) -> dict[str, Any]:
+    result = brain.handle_command(body.text)
+    entry = record_and_broadcast_command("hud", body.text, result)
+    return {"ok": True, "entry": entry, "scroller": scroller.state()}
+
+
+@app.post("/api/scroller")
+def update_scroller(body: ScrollerBody) -> dict[str, Any]:
+    if body.active is True:
+        st = scroller.start(mode=body.mode, interval_sec=body.interval_sec)
+        speaker.speak("Universal scroller is now active. Enjoy watching!")
+    elif body.active is False:
+        st = scroller.stop()
+        speaker.speak("Universal scroller deactivated.")
+    else:
+        st = scroller.configure(mode=body.mode, interval_sec=body.interval_sec, smooth_speed=body.smooth_speed)
+    return {"ok": True, "scroller": st}
+
+
+@app.post("/api/scroller/next")
+def scroller_next() -> dict[str, Any]:
+    scroller.next_short()
+    return {"ok": True, "scroller": scroller.state()}
+
+
+@app.post("/api/scroller/prev")
+def scroller_prev() -> dict[str, Any]:
+    scroller.prev_short()
+    return {"ok": True, "scroller": scroller.state()}
+
+
+@app.post("/api/voice")
+def toggle_voice(body: VoiceToggleBody) -> dict[str, Any]:
+    status = voice.start() if body.enabled else voice.stop()
+    return {"ok": True, "status": status}
+
+
+@app.post("/api/tts")
+def toggle_tts(body: TtsBody) -> dict[str, Any]:
+    speaker.muted = body.muted
+    manager.broadcast_threadsafe({"type": "speaker", "speaking": speaker.speaking, "muted": speaker.muted})
+    return {"ok": True, "muted": speaker.muted}
+
+
+@app.get("/api/screenshots/{filename}")
+def get_screenshot(filename: str) -> FileResponse:
+    safe_name = os.path.basename(filename)
+    path = os.path.join(SCREENSHOT_DIR, safe_name)
+    return FileResponse(path)
+
+
+@app.websocket("/ws")
+async def websocket_endpoint(ws: WebSocket) -> None:
+    await manager.connect(ws)
+    await ws.send_json({"type": "init", **get_state()})
+    try:
+        while True:
+            await ws.receive_text()
+    except WebSocketDisconnect:
+        manager.disconnect(ws)
+
+
+if os.path.isdir(FRONTEND_DIST):
+    app.mount("/", StaticFiles(directory=FRONTEND_DIST, html=True), name="frontend")
