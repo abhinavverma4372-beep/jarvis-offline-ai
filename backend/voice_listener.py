@@ -49,7 +49,29 @@ $phrases = @(
     "mute audio",
     "play pause",
     "read clipboard",
-    "minimize windows"
+    "minimize windows",
+    "unlock my phone",
+    "lock my phone",
+    "open jiohotstar in my phone",
+    "open hotstar in my phone",
+    "open youtube in my phone",
+    "open whatsapp in my phone",
+    "open instagram in my phone",
+    "open spotify in my phone",
+    "open chrome in my phone",
+    "open camera in my phone",
+    "open settings in my phone",
+    "call my sister",
+    "call my brother",
+    "call my mom",
+    "call my dad",
+    "end call",
+    "answer call",
+    "phone status",
+    "take phone screenshot",
+    "next short on phone",
+    "phone home",
+    "phone back"
 )
 $choices.Add($phrases)
 $gb = New-Object System.Speech.Recognition.GrammarBuilder
@@ -67,7 +89,7 @@ $rec.BabbleTimeout = [TimeSpan]::FromSeconds(0)
 
 Register-ObjectEvent -InputObject $rec -EventName SpeechRecognized -Action {
     $res = $Event.SourceEventArgs.Result
-    if ($res.Confidence -ge 0.45) {
+    if ($res.Confidence -ge 0.40) {
         $obj = @{
             event = "speech"
             text = $res.Text

@@ -1,17 +1,21 @@
-# J.A.R.V.I.S. — 100% Offline AI Desktop Assistant
+# J.A.R.V.I.S. V6.5 — 100% Offline AI Desktop & Phone Assistant
 
-An offline, voice-controlled **J.A.R.V.I.S.** Windows desktop automation assistant with a futuristic **Arc-Reactor HUD**, **offline Windows Speech Recognition**, **offline SAPI5 TTS voice replies**, **Universal Auto-Scroller** (hands-free YouTube Shorts / Instagram Reels / Smooth Reading), real-time hardware telemetry, and optional local **Ollama** LLM support.
+An offline, voice-controlled **J.A.R.V.I.S. V6.5** desktop and Android phone automation assistant featuring the **Holographic Boot Splash**, a **3D Golden Particle Sphere HUD** (`Home` / `Chat` / `Dashboard` + Settings), **Android Phone Control via ADB**, **offline Windows Speech Recognition**, **offline SAPI5 TTS voice replies**, **Universal Auto-Scroller**, real-time hardware telemetry, and optional local **Ollama** LLM support.
 
 ## Key Capabilities (100% Offline)
 
-- **Offline Voice Recognition (`System.Speech`)**: Built-in Windows speech engine listens for commands like `"Activate auto scrolling"`, `"Stop scrolling"`, `"Next short"`, `"Open YouTube Shorts"`, `"Take screenshot"`, `"System status"`, `"Volume up"`.
-- **Offline Jarvis Voice (`pyttsx3` / SAPI5)**: Speaks confirmations aloud (`"Universal scroller is now active. Enjoy watching!"`).
+- **J.A.R.V.I.S. V6.5 Visual HUD (`frontend/`)**:
+  - **Holographic Boot Splash**: Cyan cognitive OS initialization screen transitioning into a pure-black 3D Golden Particle Sphere that pulses dynamically when J.A.R.V.I.S. listens or speaks (`"Welcome back."`).
+  - **Clean Top Nav (`Home` · `Chat` · `Dashboard` + `⚙ Settings`)**: Minimal golden orb view with live voice subtitles on `Home`, command stream on `Chat`, and full Phone + Auto-Scroller + Telemetry controls on `Dashboard`.
+- **Android Phone Control via ADB (`backend/phone_controller.py`)**:
+  - **Hands-Free Phone Commands**: `"Unlock my phone"` (wakes screen, swipes lockscreen, enters your configured PIN), `"Lock my phone"`, `"Open JioHotstar in my phone"` / `"Open YouTube in my phone"` / `"Open WhatsApp in my phone"` (fuzzy-matches any installed Android app), `"Call my sister"` (uses saved aliases in Settings or live phone contacts), `"End call"`, `"Take phone screenshot"`, `"Phone home"`, `"Phone back"`, and `"Next short on phone"`.
+  - **USB & Wireless Debugging**: Connect over USB or pair/connect via Wi-Fi ADB right from the Dashboard.
+- **Offline Voice Recognition (`System.Speech`) & TTS (`pyttsx3` / SAPI5)**: Recognizes desktop, scroller, and phone voice commands offline and responds aloud.
 - **Universal Auto-Scroller**:
-  - **Chrome Exact DOM Sync (`extension/`)**: Optional unpacked Chrome MV3 extension that reads the live `<video>` `currentTime`/`duration` at 20Hz (`50ms`) on YouTube Shorts, Instagram Reels, TikTok, and Facebook Reels so it scrolls at the **exact millisecond** each clip ends (zero early cuts, zero replay lag).
-  - **12.5Hz Screen-Vision Fallback (`scroller.py`)**: Works immediately with zero extension setup via YouTube seek-bar + grey track detection and strict 2-frame opening loop matching.
+  - **Chrome Exact DOM Sync (`extension/`)**: Optional unpacked Chrome MV3 extension reading `<video>` `currentTime`/`duration` at 20Hz (`50ms`) on YouTube Shorts, Instagram Reels, TikTok, and Facebook Reels so it scrolls at the exact end of every clip.
+  - **12.5Hz Screen-Vision Fallback (`scroller.py`)**: Works immediately with zero extension setup via seek-bar + grey track tracking and 2-frame opening loop matching.
   - **Fixed Timer & Smooth Reading Modes**: Optional interval timer or continuous smooth reading scroll with voice overrides (`Next`, `Prev`, `Faster`, `Slower`).
-- **Desktop Automation & Diagnostics**: App/URL launcher, volume & media key controls, screenshot capture, clipboard reader, and live CPU / RAM / Disk / Battery / Active Window telemetry via `psutil`.
-- **Optional Local LLM (Ollama)**: If `ollama` is running on `127.0.0.1:11434`, conversational queries automatically route to your local model completely offline.
+- **Desktop Automation & Optional Local LLM (Ollama)**: App/URL launcher, volume & media key controls, screenshot capture, clipboard reader, live `psutil` hardware telemetry, and local Ollama (`127.0.0.1:11434`) chat fallback.
 
 ## Quick Start
 

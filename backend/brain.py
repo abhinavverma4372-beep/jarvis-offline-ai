@@ -8,6 +8,7 @@ import urllib.request
 from typing import Any
 
 from . import automator
+from .phone_controller import PhoneController
 from .scroller import UniversalScroller
 from .tts import OfflineSpeaker
 
@@ -39,9 +40,15 @@ def query_local_ollama(prompt: str, model: str = "llama3.2") -> str | None:
 class JarvisBrain:
     """Processes voice or text commands offline and executes desktop automations."""
 
-    def __init__(self, scroller: UniversalScroller, speaker: OfflineSpeaker) -> None:
+    def __init__(
+        self,
+        scroller: UniversalScroller,
+        speaker: OfflineSpeaker,
+        phone: PhoneController | None = None,
+    ) -> None:
         self.scroller = scroller
         self.speaker = speaker
+        self.phone = phone or PhoneController()
         self.ollama_model = "llama3.2"
 
     def handle_command(self, raw_text: str) -> dict[str, Any]:
@@ -119,7 +126,87 @@ class JarvisBrain:
             self.speaker.speak(reply)
             return {"intent": "scroller_shorts", "reply": reply, "action": "scroller:smart_shorts"}
 
-        # 2. App & URL launching
+        # 1.5. Android Phone Control via ADB (matches J.A.R.V.I.S. V6.5 video features)
+        if re.search(r"\bunlock\b.*\b(phone|mobile|device)\b", lower) or lower in ("unlock", "unlock phone", "unlock my phone"):
+            reply = self.phone.unlock()
+            self.speaker.speak(reply)
+            return {"intent": "phone_unlock", "reply": reply, "action": "phone:unlock"}
+
+        if re.search(r"\block\b.*\b(phone|mobile|device)\b", lower) or lower in ("lock phone", "lock my phone"):
+            reply = self.phone.lock()
+            self.speaker.speak(reply)
+            return {"intent": "phone_lock", "reply": reply, "action": "phone:lock"}
+
+        m_phone_open = re.match(
+            r"^(?:open|launch|start)\s+(.+?)\s+(?:in|on)\s+(?:my\s+|the\s+)?(?:phone|mobile|android|device)$",
+            lower,
+        )
+        if m_phone_open or any(k in lower for k in ("jiohotstar", "jio hotstar", "geo word star", "geo hotstar", "hotstar")):
+            target = m_phone_open.group(1).strip() if m_phone_open else re.sub(r"^(?:open|launch|start)\s+", "", lower)
+            reply = self.phone.open_app(target)
+            self.speaker.speak(reply)
+            return {"intent": "phone_open_app", "reply": reply, "action": f"phone:open:{target}"}
+
+        m_call = re.match(r"^(?:call|dial|ring)\s+(.+)$", lower)
+        if m_call:
+            target = m_call.group(1).strip()
+            reply = self.phone.call_contact(target)
+            self.speaker.speak(reply)
+            return {"intent": "phone_call", "reply": reply, "action": f"phone:call:{target}"}
+
+        if any(p in lower for p in ("answer call", "pick up call", "accept call")):
+            reply = self.phone.key_action("answer_call")
+            self.speaker.speak(reply)
+            return {"intent": "phone_answer", "reply": reply, "action": "phone:answer_call"}
+
+        if any(p in lower for p in ("end call", "hang up", "cut call", "disconnect call")):
+            reply = self.phone.key_action("end_call")
+            self.speaker.speak(reply)
+            return {"intent": "phone_end_call", "reply": reply, "action": "phone:end_call"}
+
+        if any(p in lower for p in ("phone screenshot", "screenshot my phone", "capture phone screen")):
+            fname, reply = self.phone.take_screenshot()
+            self.speaker.speak(reply)
+            action = f"screenshot:{fname}" if fname else "phone:screenshot_error"
+            return {"intent": "phone_screenshot", "reply": reply, "action": action}
+
+        if any(p in lower for p in ("phone status", "phone battery", "check phone", "check my phone")):
+            ps = self.phone.status(detailed=True)
+            if ps["connected"]:
+                bat = f"Battery is {ps['battery_percent']} percent." if ps["battery_percent"] is not None else ""
+                lock_str = "locked" if ps["locked"] else "unlocked"
+                reply = f"Phone {ps['model']} is connected over {ps['transport']} and currently {lock_str}. {bat}".strip()
+            else:
+                reply = "No Android phone is currently connected via ADB."
+            self.speaker.speak(reply)
+            return {"intent": "phone_status", "reply": reply, "action": "phone:status"}
+
+        if any(p in lower for p in ("next short on phone", "scroll phone", "swipe phone")):
+            reply = self.phone.key_action("swipe_next")
+            self.speaker.speak(reply)
+            return {"intent": "phone_swipe", "reply": reply, "action": "phone:swipe_next"}
+
+        if "phone home" in lower or "home on phone" in lower:
+            reply = self.phone.key_action("home")
+            self.speaker.speak(reply)
+            return {"intent": "phone_home", "reply": reply, "action": "phone:home"}
+
+        if "phone back" in lower or "back on phone" in lower:
+            reply = self.phone.key_action("back")
+            self.speaker.speak(reply)
+            return {"intent": "phone_back", "reply": reply, "action": "phone:back"}
+
+        if "phone volume up" in lower:
+            reply = self.phone.key_action("volume_up")
+            self.speaker.speak(reply)
+            return {"intent": "phone_vol_up", "reply": reply, "action": "phone:volume_up"}
+
+        if "phone volume down" in lower:
+            reply = self.phone.key_action("volume_down")
+            self.speaker.speak(reply)
+            return {"intent": "phone_vol_down", "reply": reply, "action": "phone:volume_down"}
+
+        # 2. App & URL launching (Desktop)
         m_open = re.match(r"^(?:open|launch|start)\s+(.+)$", lower)
         if m_open:
             target = m_open.group(1).strip()

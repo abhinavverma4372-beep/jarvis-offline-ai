@@ -5,3 +5,4 @@ frontend/dist/
 screenshots/
 .env
 *.log
+phone_config.json
