@@ -1,0 +1,23 @@
+{
+  "manifest_version": 3,
+  "name": "J.A.R.V.I.S. Exact Auto-Scroll Bridge",
+  "version": "1.0.0",
+  "description": "Connects YouTube Shorts, Instagram Reels, and TikTok playback timing directly to J.A.R.V.I.S. for exact end-of-video scrolling.",
+  "permissions": ["activeTab"],
+  "host_permissions": ["http://127.0.0.1:8765/*", "http://localhost:8765/*"],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://www.youtube.com/*",
+        "https://www.instagram.com/*",
+        "https://www.tiktok.com/*",
+        "https://www.facebook.com/*"
+      ],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

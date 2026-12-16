@@ -140,6 +140,17 @@ class ScrollerBody(BaseModel):
     scroll_method: str | None = None
 
 
+class HeartbeatBody(BaseModel):
+    current_time: float = 0.0
+    duration: float = 0.0
+    center_x: float | None = None
+    center_y: float | None = None
+
+
+class VideoEndedBody(BaseModel):
+    reason: str = "Exact DOM video end"
+
+
 class VoiceToggleBody(BaseModel):
     enabled: bool
 
@@ -200,6 +211,23 @@ def scroller_next() -> dict[str, Any]:
 def scroller_prev() -> dict[str, Any]:
     scroller.prev_short()
     return {"ok": True, "scroller": scroller.state()}
+
+
+@app.post("/api/scroller/heartbeat")
+def scroller_heartbeat(body: HeartbeatBody) -> dict[str, Any]:
+    st = scroller.record_dom_heartbeat(
+        body.current_time,
+        body.duration,
+        center_x=body.center_x,
+        center_y=body.center_y,
+    )
+    return {"ok": True, "scroller": st}
+
+
+@app.post("/api/scroller/video_ended")
+def scroller_video_ended(body: VideoEndedBody) -> dict[str, Any]:
+    scrolled, st = scroller.trigger_from_dom(body.reason)
+    return {"ok": True, "scrolled": scrolled, "scroller": st}
 
 
 @app.post("/api/voice")

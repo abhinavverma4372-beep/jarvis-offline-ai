@@ -39,6 +39,9 @@ interface ScrollerState {
   smooth_speed: number;
   countdown: number;
   scrolls_count: number;
+  dom_synced?: boolean;
+  dom_progress?: number | null;
+  dom_duration?: number | null;
   detector_status: string;
   elapsed_sec: number;
   bar_progress: number | null;
@@ -395,6 +398,29 @@ export function App() {
                       Last trigger: {scroller.last_trigger_reason}
                     </div>
                   )}
+                  <div
+                    style={{
+                      padding: "9px 12px",
+                      borderRadius: 10,
+                      background: "rgba(4, 9, 22, 0.85)",
+                      border: `1px solid ${scroller.dom_synced ? "rgba(16,185,129,0.5)" : "rgba(0,240,255,0.2)"}`,
+                      fontSize: 12,
+                      color: "#cbd5e1",
+                    }}
+                  >
+                    {scroller.dom_synced ? (
+                      <span style={{ color: "#6ee7b7" }}>
+                        <b>● Chrome Exact DOM Sync Connected</b> — reading live video timestamp (50ms precision
+                        {scroller.dom_duration ? ` · ${scroller.dom_duration}s clip` : ""}).
+                      </span>
+                    ) : (
+                      <span>
+                        <b>Screen Vision Active (12.5Hz)</b> — For <b>0.05s frame-exact precision</b> on YouTube Shorts &amp; Reels, load{" "}
+                        <code className="mono" style={{ color: "#67e8f9" }}>jarvis-offline-ai\extension</code> in{" "}
+                        <code className="mono" style={{ color: "#67e8f9" }}>chrome://extensions</code> (Developer Mode → Load unpacked).
+                      </span>
+                    )}
+                  </div>
                 </div>
               ) : scroller.mode === "shorts" ? (
                 <div>

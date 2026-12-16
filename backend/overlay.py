@@ -169,7 +169,11 @@ class JarvisMiniOverlay:
         st = self.scroller.state()
         if st["active"]:
             self.scroll_btn.config(text="■ Stop Scroll", bg="#be123c")
-            extra = f"{st['loop_similarity']}%" if st["mode"] == "smart_shorts" else f"{st['countdown']}s"
+            extra = (
+                f"{int(st['bar_progress'])}%"
+                if st.get("bar_progress") is not None
+                else (f"{st['loop_similarity']}%" if st["mode"] == "smart_shorts" else f"{st['countdown']}s")
+            )
             self.status_lbl.config(text=f"{st['detector_status'].upper()} · {extra}", fg="#6ee7b7")
         else:
             self.scroll_btn.config(text="▶ Auto-Scroll", bg="#0f766e")
