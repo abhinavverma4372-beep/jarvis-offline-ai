@@ -34,6 +34,7 @@ interface Telemetry {
 interface ScrollerState {
   active: boolean;
   mode: "smart_shorts" | "shorts" | "smooth";
+  scroll_method: "wheel" | "down_key";
   interval_sec: number;
   smooth_speed: number;
   countdown: number;
@@ -86,6 +87,7 @@ export function App() {
   const [scroller, setScroller] = useState<ScrollerState>({
     active: false,
     mode: "smart_shorts",
+    scroll_method: "wheel",
     interval_sec: 12,
     smooth_speed: 4,
     countdown: 12,
@@ -347,11 +349,32 @@ export function App() {
                 <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
                   <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12.5, flexWrap: "wrap", gap: 8 }}>
                     <span>
-                      Vision Trigger: <b>Scrolls automatically when the Short ends</b>
+                      {scroller.active && scroller.detector_status === "waiting_for_video_tab" ? (
+                        <b style={{ color: "#fcd34d" }}>Switch to YouTube Shorts / Instagram Reels tab — scanning starts automatically!</b>
+                      ) : (
+                        <>Vision Trigger: <b>Scans your screen &amp; scrolls as soon as the video ends</b></>
+                      )}
                     </span>
                     <span className="mono" style={{ color: "#67e8f9" }}>
                       {scroller.active ? scroller.detector_status.toUpperCase() : "IDLE"} · {scroller.elapsed_sec}s
                     </span>
+                  </div>
+                  <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                    <span style={{ fontSize: 12, color: "#94a3b8" }}>Scroll Method:</span>
+                    <button
+                      className={`btn-ghost ${scroller.scroll_method === "wheel" ? "active" : ""}`}
+                      style={{ borderColor: scroller.scroll_method === "wheel" ? "#10b981" : undefined }}
+                      onClick={() => updateScroller({ scroll_method: "wheel" })}
+                    >
+                      Mouse Wheel (Universal)
+                    </button>
+                    <button
+                      className={`btn-ghost ${scroller.scroll_method === "down_key" ? "active" : ""}`}
+                      style={{ borderColor: scroller.scroll_method === "down_key" ? "#10b981" : undefined }}
+                      onClick={() => updateScroller({ scroll_method: "down_key" })}
+                    >
+                      Down Arrow Key
+                    </button>
                   </div>
                   <div className="metric-grid">
                     <div className="metric-box">

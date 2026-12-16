@@ -137,6 +137,7 @@ class ScrollerBody(BaseModel):
     mode: str | None = None
     interval_sec: float | None = None
     smooth_speed: int | None = None
+    scroll_method: str | None = None
 
 
 class VoiceToggleBody(BaseModel):
@@ -180,7 +181,12 @@ def update_scroller(body: ScrollerBody) -> dict[str, Any]:
         st = scroller.stop()
         speaker.speak("Universal scroller deactivated.")
     else:
-        st = scroller.configure(mode=body.mode, interval_sec=body.interval_sec, smooth_speed=body.smooth_speed)
+        st = scroller.configure(
+            mode=body.mode,
+            interval_sec=body.interval_sec,
+            smooth_speed=body.smooth_speed,
+            scroll_method=body.scroll_method,
+        )
     return {"ok": True, "scroller": st}
 
 
