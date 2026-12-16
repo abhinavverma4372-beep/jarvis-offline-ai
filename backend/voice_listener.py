@@ -71,7 +71,22 @@ $phrases = @(
     "take phone screenshot",
     "next short on phone",
     "phone home",
-    "phone back"
+    "phone back",
+    "turn on ring light",
+    "turn off ring light",
+    "ring light brighter",
+    "ring light dimmer",
+    "snap window left",
+    "snap window right",
+    "maximize window",
+    "switch window",
+    "brightness up",
+    "brightness down",
+    "organize downloads",
+    "list reminders",
+    "list memories",
+    "enable clap wake",
+    "disable clap wake"
 )
 $choices.Add($phrases)
 $gb = New-Object System.Speech.Recognition.GrammarBuilder

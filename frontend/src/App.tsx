@@ -3,13 +3,20 @@ import {
   Activity,
   ArrowDown,
   ArrowLeft,
+  ArrowRight,
   ArrowUp,
+  Bell,
+  Brain,
   Camera,
+  Columns2,
   Cpu,
+  FolderKanban,
   HardDrive,
   Home,
   LayoutDashboard,
+  Lightbulb,
   Lock,
+  Maximize2,
   MessageSquare,
   Mic,
   MicOff,
@@ -86,6 +93,38 @@ interface PhoneConfig {
   wireless_address: string;
 }
 
+interface BrainState {
+  brain_mode: "auto" | "offline_only" | "ollama";
+  engine: string;
+  ollama_available: boolean;
+  ollama_models: string[];
+  active_model: string | null;
+  memory_count: number;
+  user_name: string;
+}
+
+interface RingLightState {
+  active: boolean;
+  brightness: number;
+  tone: "daylight" | "warm" | "cool" | "cyber";
+  thickness: number;
+}
+
+interface MemoryItem {
+  id: number;
+  content: string;
+  category: string;
+  created_at: string;
+}
+
+interface ReminderItem {
+  id: number;
+  text: string;
+  due_ts: number;
+  due_display: string;
+  triggered: number;
+}
+
 interface CommandEntry {
   id: number;
   time: string;
@@ -101,10 +140,10 @@ const QUICK_COMMANDS = [
   "Unlock my phone",
   "Open JioHotstar in my phone",
   "Call my sister",
-  "Open YouTube in my phone",
-  "Open WhatsApp in my phone",
+  "Turn on ring light",
   "Activate auto scrolling",
-  "Stop scrolling",
+  "Snap window left",
+  "Remind me in 10 minutes to take a break",
   "System status",
 ];
 
@@ -126,9 +165,11 @@ export function App() {
 
   const [connected, setConnected] = useState(false);
   const [voiceStatus, setVoiceStatus] = useState("off");
+  const [clapStatus, setClapStatus] = useState("off");
   const [speaker, setSpeaker] = useState({ speaking: false, muted: false });
   const [subtitle, setSubtitle] = useState("welcome back");
   const [lastReply, setLastReply] = useState("");
+  const [islandBanner, setIslandBanner] = useState("");
 
   const [telemetry, setTelemetry] = useState<Telemetry>({
     cpu_percent: 0,
@@ -176,16 +217,42 @@ export function App() {
     wireless_address: "",
   });
 
+  const [brain, setBrain] = useState<BrainState>({
+    brain_mode: "auto",
+    engine: "offline_neural_core",
+    ollama_available: false,
+    ollama_models: [],
+    active_model: null,
+    memory_count: 0,
+    user_name: "Sir",
+  });
+
+  const [ringLight, setRingLight] = useState<RingLightState>({
+    active: false,
+    brightness: 0.85,
+    tone: "daylight",
+    thickness: 28,
+  });
+
+  const [memories, setMemories] = useState<MemoryItem[]>([]);
+  const [reminders, setReminders] = useState<ReminderItem[]>([]);
+  const [wakeWordOnly, setWakeWordOnly] = useState(false);
+
   const [history, setHistory] = useState<CommandEntry[]>([]);
   const [screenshots, setScreenshots] = useState<string[]>([]);
   const [cmdText, setCmdText] = useState("");
 
-  // Phone dashboard/settings local inputs
+  // Inputs for Phone, WhatsApp, Memory, Reminders, Settings
   const [phoneAppInput, setPhoneAppInput] = useState("");
   const [phoneCallInput, setPhoneCallInput] = useState("");
+  const [waRecipient, setWaRecipient] = useState("sister");
+  const [waMessage, setWaMessage] = useState("");
   const [wirelessAddr, setWirelessAddr] = useState("");
   const [pairingCode, setPairingCode] = useState("");
   const [wirelessMsg, setWirelessMsg] = useState("");
+  const [memoryInput, setMemoryInput] = useState("");
+  const [reminderInput, setReminderInput] = useState("");
+  const [userNameInput, setUserNameInput] = useState("Sir");
   const [pinInput, setPinInput] = useState("");
   const [contactRows, setContactRows] = useState<[string, string][]>([
     ["sister", ""],
@@ -195,6 +262,13 @@ export function App() {
   const [newContactName, setNewContactName] = useState("");
   const [newContactNum, setNewContactNum] = useState("");
   const [configSavedMsg, setConfigSavedMsg] = useState("");
+
+  const flashIsland = useCallback((text: string) => {
+    setIslandBanner(text);
+    window.setTimeout(() => {
+      setIslandBanner((cur) => (cur === text ? "" : cur));
+    }, 5500);
+  }, []);
 
   useEffect(() => {
     const proto = window.location.protocol === "https:" ? "wss" : "ws";
@@ -220,6 +294,15 @@ export function App() {
             setWirelessAddr(msg.phone_config.wireless_address || "");
             setContactRows(Object.entries(msg.phone_config.contacts || {}));
           }
+          if (msg.ring_light) setRingLight(msg.ring_light);
+          if (msg.clap_status) setClapStatus(msg.clap_status);
+          if (msg.brain) setBrain(msg.brain);
+          if (msg.personalization) {
+            setUserNameInput(msg.personalization.user_name || "Sir");
+            setWakeWordOnly(Boolean(msg.personalization.wake_word_only));
+          }
+          if (msg.memories) setMemories(msg.memories);
+          if (msg.reminders) setReminders(msg.reminders);
           setVoiceStatus(msg.voice_status);
           setSpeaker(msg.speaker);
           setHistory(msg.history || []);
@@ -228,22 +311,38 @@ export function App() {
           setTelemetry(msg.telemetry);
           setScroller(msg.scroller);
           if (msg.phone) setPhone(msg.phone);
+          if (msg.ring_light) setRingLight(msg.ring_light);
+          if (msg.clap_status) setClapStatus(msg.clap_status);
+          if (msg.brain) setBrain(msg.brain);
           setVoiceStatus(msg.voice_status);
           setSpeaker(msg.speaker);
         } else if (msg.type === "scroller") {
           setScroller(msg.scroller);
         } else if (msg.type === "phone") {
           setPhone(msg.phone);
+        } else if (msg.type === "ring_light") {
+          setRingLight(msg.ring_light);
+        } else if (msg.type === "clap_status") {
+          setClapStatus(msg.status);
         } else if (msg.type === "voice_status") {
           setVoiceStatus(msg.status);
         } else if (msg.type === "speaker") {
           setSpeaker({ speaking: msg.speaking, muted: msg.muted });
         } else if (msg.type === "subtitle") {
           setSubtitle(msg.text);
+        } else if (msg.type === "reminder_alert") {
+          if (msg.reminders) setReminders(msg.reminders);
+          setSubtitle(msg.subtitle);
+          setLastReply(msg.subtitle);
+          flashIsland(msg.subtitle);
         } else if (msg.type === "command_event") {
           setHistory((prev) => [msg.entry, ...prev].slice(0, 40));
           setScroller(msg.scroller);
           if (msg.phone) setPhone(msg.phone);
+          if (msg.ring_light) setRingLight(msg.ring_light);
+          if (msg.memories) setMemories(msg.memories);
+          if (msg.reminders) setReminders(msg.reminders);
+          if (msg.brain) setBrain(msg.brain);
           setSubtitle(msg.entry.input);
           setLastReply(msg.entry.reply);
           if (msg.entry.action?.startsWith("screenshot:")) {
@@ -259,7 +358,7 @@ export function App() {
       if (retryTimer) clearTimeout(retryTimer);
       ws?.close();
     };
-  }, []);
+  }, [flashIsland]);
 
   const handleSplashDone = useCallback(() => {
     setShowSplash(false);
@@ -304,6 +403,27 @@ export function App() {
     setSpeaker((s) => ({ ...s, muted: d.muted }));
   }
 
+  async function toggleClap() {
+    const enable = clapStatus !== "active";
+    const r = await fetch("/api/clap", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ enabled: enable }),
+    });
+    const d = await r.json();
+    setClapStatus(d.status);
+  }
+
+  async function updateRingLight(patch: Partial<RingLightState>) {
+    const r = await fetch("/api/ring_light", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(patch),
+    });
+    const d = await r.json();
+    setRingLight(d.ring_light);
+  }
+
   async function updateScroller(patch: Partial<ScrollerState>) {
     const r = await fetch("/api/scroller", {
       method: "POST",
@@ -314,11 +434,11 @@ export function App() {
     setScroller(d.scroller);
   }
 
-  async function runPhoneAction(action: string, target = "") {
+  async function runPhoneAction(action: string, target = "", message = "") {
     const r = await fetch("/api/phone/action", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action, target }),
+      body: JSON.stringify({ action, target, message }),
     });
     const d = await r.json();
     if (d.phone) setPhone(d.phone);
@@ -337,6 +457,60 @@ export function App() {
     setWirelessMsg(d.message || "");
     if (d.phone) setPhone(d.phone);
     if (d.ok && pairingCode) setPairingCode("");
+  }
+
+  async function addMemoryItem(e: FormEvent) {
+    e.preventDefault();
+    if (!memoryInput.trim()) return;
+    const r = await fetch("/api/memory", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ content: memoryInput.trim(), category: "fact" }),
+    });
+    const d = await r.json();
+    setMemories(d.memories || []);
+    setBrain((b) => ({ ...b, memory_count: (d.memories || []).length }));
+    setMemoryInput("");
+  }
+
+  async function deleteMemoryItem(id: number) {
+    const r = await fetch(`/api/memory/${id}`, { method: "DELETE" });
+    const d = await r.json();
+    setMemories(d.memories || []);
+    setBrain((b) => ({ ...b, memory_count: (d.memories || []).length }));
+  }
+
+  async function addReminderItem(e: FormEvent) {
+    e.preventDefault();
+    if (!reminderInput.trim()) return;
+    const r = await fetch("/api/reminders", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text: reminderInput.trim() }),
+    });
+    const d = await r.json();
+    setReminders(d.reminders || []);
+    setReminderInput("");
+  }
+
+  async function deleteReminderItem(id: number) {
+    const r = await fetch(`/api/reminders/${id}`, { method: "DELETE" });
+    const d = await r.json();
+    setReminders(d.reminders || []);
+  }
+
+  async function updateBrainConfig(patch: Record<string, unknown>) {
+    const r = await fetch("/api/brain", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(patch),
+    });
+    const d = await r.json();
+    if (d.brain) setBrain(d.brain);
+    if (d.personalization) {
+      setUserNameInput(d.personalization.user_name || "Sir");
+      setWakeWordOnly(Boolean(d.personalization.wake_word_only));
+    }
   }
 
   async function savePhoneConfig(clearPin = false) {
@@ -377,9 +551,17 @@ export function App() {
       <GoldenCoreCanvas
         speaking={speaker.speaking}
         listening={voiceStatus === "listening"}
-        active={scroller.active || phone.connected}
+        active={scroller.active || phone.connected || ringLight.active}
         dimmed={tab !== "home"}
       />
+
+      {/* Dynamic Island Notification Pill */}
+      {islandBanner && (
+        <div className="dynamic-island">
+          <Bell size={15} color="#ffb703" />
+          <span>{islandBanner}</span>
+        </div>
+      )}
 
       <div className="app-shell">
         {/* Top Bar matching the video: Settings left | Home/Chat/Dashboard center | Voice right */}
@@ -388,7 +570,7 @@ export function App() {
             <button
               type="button"
               className="icon-btn"
-              title="J.A.R.V.I.S. Settings"
+              title="J.A.R.V.I.S. V6.5 Settings"
               onClick={() => setSettingsOpen(true)}
             >
               <Settings size={16} />
@@ -462,7 +644,7 @@ export function App() {
                   className="home-cmd-input"
                   value={cmdText}
                   onChange={(e) => setCmdText(e.target.value)}
-                  placeholder='Speak or type: "Unlock my phone", "Open JioHotstar in my phone", "Call my sister", "Activate auto scrolling"...'
+                  placeholder='Speak or type: "Unlock my phone", "Open JioHotstar in my phone", "Call my sister", "Turn on ring light"...'
                 />
                 <button type="submit" className="btn-gold">
                   <Send size={13} /> Run
@@ -478,6 +660,13 @@ export function App() {
                 </button>
                 <button type="button" className="btn-dark" onClick={() => sendCommand("Call my sister")}>
                   <PhoneCall size={13} color="#ffb703" /> Call Sister
+                </button>
+                <button
+                  type="button"
+                  className={`btn-dark ${ringLight.active ? "active" : ""}`}
+                  onClick={() => updateRingLight({ active: !ringLight.active })}
+                >
+                  <Lightbulb size={13} color="#ffb703" /> {ringLight.active ? "Ring Light ON" : "Ring Light"}
                 </button>
                 <button
                   type="button"
@@ -497,10 +686,11 @@ export function App() {
             <section className="panel">
               <div className="panel-head">
                 <span className="panel-title">
-                  <MessageSquare size={15} color="#ffb703" /> J.A.R.V.I.S. Voice &amp; Command Stream
+                  <Brain size={15} color="#ffb703" /> J.A.R.V.I.S. Offline Brain &amp; Command Stream
                 </span>
-                <span className="mono" style={{ fontSize: 11, color: "#94a3b8" }}>
-                  {connected ? "CORE LINKED" : "RECONNECTING..."} · {telemetry.timestamp}
+                <span className="tag mono">
+                  {brain.active_model ? `OLLAMA: ${brain.active_model}` : "100% OFFLINE NEURAL CORE"} ·{" "}
+                  {connected ? "LINKED" : "OFFLINE"}
                 </span>
               </div>
 
@@ -510,7 +700,7 @@ export function App() {
                   style={{ flex: 1 }}
                   value={cmdText}
                   onChange={(e) => setCmdText(e.target.value)}
-                  placeholder='Command phone or PC (e.g. "Unlock my phone", "Open JioHotstar in my phone", "Call my sister")...'
+                  placeholder='Ask anything offline, store memory ("Remember that..."), set reminders, or command your phone/PC...'
                 />
                 <button type="submit" className="btn-gold">
                   <Send size={13} /> Execute
@@ -528,17 +718,18 @@ export function App() {
 
             <section className="panel">
               <div className="panel-head">
-                <span className="panel-title">Conversation Log</span>
+                <span className="panel-title">Conversation &amp; Execution Log</span>
                 <span className="mono" style={{ fontSize: 11, color: "#94a3b8" }}>
-                  {history.length} events
+                  {history.length} events · {telemetry.timestamp}
                 </span>
               </div>
 
               <div className="chat-feed">
                 {history.length === 0 ? (
                   <div style={{ color: "#94a3b8", fontSize: 13 }}>
-                    Say <b>"Unlock my phone"</b>, <b>"Open JioHotstar in my phone"</b>, <b>"Call my sister"</b>, or{" "}
-                    <b>"Activate auto scrolling"</b>.
+                    Try: <b>"Unlock my phone"</b>, <b>"Remember my Wi-Fi password is..."</b>,{" "}
+                    <b>"Remind me in 5 minutes to stretch"</b>, <b>"15% of 2400"</b>, or{" "}
+                    <b>"Turn on ring light"</b>.
                   </div>
                 ) : (
                   history.map((item) => (
@@ -562,13 +753,13 @@ export function App() {
         {/* ==================== DASHBOARD VIEW ==================== */}
         {tab === "dashboard" && (
           <main className="dashboard-stage">
-            {/* 1. Android Phone Control Deck */}
+            {/* 1. Android Phone Control Deck (ADB + WhatsApp) */}
             <section className="panel">
               <div className="panel-head">
                 <span className="panel-title">
                   <Smartphone size={16} color="#ffb703" /> Android Phone Control (ADB)
                 </span>
-                <span className={`tag mono`}>
+                <span className="tag mono">
                   {phone.connected ? "ONLINE" : phone.adb_installed ? "WAITING" : "NO ADB"}
                 </span>
               </div>
@@ -580,7 +771,7 @@ export function App() {
                     {phone.model || "Not Connected"}
                   </div>
                   <div className="mono" style={{ fontSize: 11, color: "#94a3b8" }}>
-                    {phone.connected ? `${phone.transport?.toUpperCase()} · ${phone.serial}` : "Connect USB or Wireless ADB"}
+                    {phone.connected ? `${phone.transport?.toUpperCase()} · ${phone.serial}` : "USB or Wireless ADB"}
                   </div>
                 </div>
                 <div className="metric-box">
@@ -612,12 +803,6 @@ export function App() {
                 <button type="button" className="btn-dark" onClick={() => runPhoneAction("swipe_next")}>
                   <ArrowDown size={13} /> Swipe Next
                 </button>
-                <button type="button" className="btn-dark" onClick={() => runPhoneAction("volume_up")}>
-                  Vol +
-                </button>
-                <button type="button" className="btn-dark" onClick={() => runPhoneAction("volume_down")}>
-                  Vol -
-                </button>
                 <button type="button" className="btn-dark danger" onClick={() => runPhoneAction("end_call")}>
                   <PhoneOff size={13} /> End Call
                 </button>
@@ -626,7 +811,6 @@ export function App() {
                 </button>
               </div>
 
-              {/* App Launcher */}
               <div style={{ fontSize: 12, color: "#94a3b8", marginBottom: 6 }}>Launch Any App on Phone:</div>
               <div className="row-gap" style={{ marginBottom: 8 }}>
                 {QUICK_PHONE_APPS.map((app) => (
@@ -642,7 +826,7 @@ export function App() {
               </div>
               <form
                 className="row-gap"
-                style={{ marginBottom: 12 }}
+                style={{ marginBottom: 10 }}
                 onSubmit={(e) => {
                   e.preventDefault();
                   if (phoneAppInput.trim()) {
@@ -656,15 +840,13 @@ export function App() {
                   style={{ flex: 1 }}
                   value={phoneAppInput}
                   onChange={(e) => setPhoneAppInput(e.target.value)}
-                  placeholder="Custom app name (e.g. JioHotstar, Netflix, Telegram)..."
+                  placeholder="App name (e.g. JioHotstar, Telegram)..."
                 />
                 <button type="submit" className="btn-dark">
-                  Open App
+                  Open
                 </button>
               </form>
 
-              {/* Contact Dialer */}
-              <div style={{ fontSize: 12, color: "#94a3b8", marginBottom: 6 }}>Voice/Quick Call on Phone:</div>
               <div className="row-gap" style={{ marginBottom: 8 }}>
                 {Object.keys(phoneConfig.contacts).map((rel) => (
                   <button
@@ -679,7 +861,7 @@ export function App() {
               </div>
               <form
                 className="row-gap"
-                style={{ marginBottom: 12 }}
+                style={{ marginBottom: 10 }}
                 onSubmit={(e) => {
                   e.preventDefault();
                   if (phoneCallInput.trim()) {
@@ -693,10 +875,41 @@ export function App() {
                   style={{ flex: 1 }}
                   value={phoneCallInput}
                   onChange={(e) => setPhoneCallInput(e.target.value)}
-                  placeholder="Contact name or phone number..."
+                  placeholder="Contact name or number..."
                 />
                 <button type="submit" className="btn-dark">
                   <PhoneCall size={13} /> Call
+                </button>
+              </form>
+
+              {/* Quick WhatsApp */}
+              <form
+                className="row-gap"
+                style={{ marginBottom: 10 }}
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (waRecipient.trim() && waMessage.trim()) {
+                    runPhoneAction("whatsapp", waRecipient.trim(), waMessage.trim());
+                    setWaMessage("");
+                  }
+                }}
+              >
+                <input
+                  className="hud-input"
+                  style={{ width: 105 }}
+                  value={waRecipient}
+                  onChange={(e) => setWaRecipient(e.target.value)}
+                  placeholder="To..."
+                />
+                <input
+                  className="hud-input"
+                  style={{ flex: 1 }}
+                  value={waMessage}
+                  onChange={(e) => setWaMessage(e.target.value)}
+                  placeholder="WhatsApp message..."
+                />
+                <button type="submit" className="btn-dark">
+                  WhatsApp
                 </button>
               </form>
 
@@ -705,14 +918,14 @@ export function App() {
                 <Wifi size={14} color="#ffb703" />
                 <input
                   className="hud-input"
-                  style={{ flex: 1, minWidth: 140 }}
+                  style={{ flex: 1, minWidth: 135 }}
                   value={wirelessAddr}
                   onChange={(e) => setWirelessAddr(e.target.value)}
-                  placeholder="Wi-Fi ADB IP:Port (e.g. 192.168.1.50:5555)"
+                  placeholder="Wi-Fi ADB IP:Port"
                 />
                 <input
                   className="hud-input"
-                  style={{ width: 110 }}
+                  style={{ width: 95 }}
                   value={pairingCode}
                   onChange={(e) => setPairingCode(e.target.value)}
                   placeholder="Pair code"
@@ -728,7 +941,206 @@ export function App() {
               )}
             </section>
 
-            {/* 2. Universal Auto-Scroller */}
+            {/* 2. Offline Cognitive Brain & Vector Memory */}
+            <section className="panel">
+              <div className="panel-head">
+                <span className="panel-title">
+                  <Brain size={16} color="#ffb703" /> Offline Brain &amp; Vector Memory
+                </span>
+                <span className="tag mono">
+                  {brain.active_model ? brain.active_model : "OFFLINE CORE"} · {memories.length} MEM
+                </span>
+              </div>
+
+              <div className="row-gap" style={{ marginBottom: 10 }}>
+                <button
+                  type="button"
+                  className={`btn-dark ${brain.brain_mode === "auto" ? "active" : ""}`}
+                  onClick={() => updateBrainConfig({ brain_mode: "auto" })}
+                >
+                  Auto (Memory + Ollama)
+                </button>
+                <button
+                  type="button"
+                  className={`btn-dark ${brain.brain_mode === "offline_only" ? "active" : ""}`}
+                  onClick={() => updateBrainConfig({ brain_mode: "offline_only" })}
+                >
+                  100% Offline Core
+                </button>
+              </div>
+
+              <form onSubmit={addMemoryItem} className="row-gap" style={{ marginBottom: 10 }}>
+                <input
+                  className="hud-input"
+                  style={{ flex: 1 }}
+                  value={memoryInput}
+                  onChange={(e) => setMemoryInput(e.target.value)}
+                  placeholder="Store persistent fact (e.g. Sister's birthday is June 12)..."
+                />
+                <button type="submit" className="btn-gold">
+                  <Plus size={13} /> Save
+                </button>
+              </form>
+
+              <div className="list-scroll">
+                {memories.length === 0 ? (
+                  <div style={{ fontSize: 12, color: "#64748b" }}>
+                    No stored memories yet. Say "Remember that..." or add one above.
+                  </div>
+                ) : (
+                  memories.map((m) => (
+                    <div key={m.id} className="list-row">
+                      <span>{m.content}</span>
+                      <button
+                        type="button"
+                        className="icon-btn"
+                        style={{ width: 26, height: 26 }}
+                        onClick={() => deleteMemoryItem(m.id)}
+                      >
+                        <Trash2 size={12} />
+                      </button>
+                    </div>
+                  ))
+                )}
+              </div>
+            </section>
+
+            {/* 3. Reminders & Alarms (reminders.db) */}
+            <section className="panel">
+              <div className="panel-head">
+                <span className="panel-title">
+                  <Bell size={16} color="#ffb703" /> Offline Reminders &amp; Alarms
+                </span>
+                <span className="tag mono">{reminders.length} ACTIVE</span>
+              </div>
+
+              <form onSubmit={addReminderItem} className="row-gap" style={{ marginBottom: 10 }}>
+                <input
+                  className="hud-input"
+                  style={{ flex: 1 }}
+                  value={reminderInput}
+                  onChange={(e) => setReminderInput(e.target.value)}
+                  placeholder='e.g. "Remind me in 5 minutes to check build"'
+                />
+                <button type="submit" className="btn-gold">
+                  <Plus size={13} /> Set
+                </button>
+              </form>
+
+              <div className="list-scroll">
+                {reminders.length === 0 ? (
+                  <div style={{ fontSize: 12, color: "#64748b" }}>No pending reminders.</div>
+                ) : (
+                  reminders.map((r) => (
+                    <div key={r.id} className="list-row">
+                      <div>
+                        <div style={{ fontWeight: 600 }}>{r.text}</div>
+                        <div className="mono" style={{ fontSize: 11, color: "#ffd166" }}>
+                          {r.due_display}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        className="icon-btn"
+                        style={{ width: 26, height: 26 }}
+                        onClick={() => deleteReminderItem(r.id)}
+                      >
+                        <Trash2 size={12} />
+                      </button>
+                    </div>
+                  ))
+                )}
+              </div>
+            </section>
+
+            {/* 4. Studio Ring Light, Clap Sensor & Window Tiling */}
+            <section className="panel">
+              <div className="panel-head">
+                <span className="panel-title">
+                  <Lightbulb size={16} color="#ffb703" /> Ring Light, Sensors &amp; Windows
+                </span>
+                <span className="tag mono">{ringLight.active ? "LIGHT ON" : "STANDBY"}</span>
+              </div>
+
+              <div className="metric-box" style={{ marginBottom: 10 }}>
+                <div className="row-gap" style={{ justifyContent: "space-between", marginBottom: 8 }}>
+                  <button
+                    type="button"
+                    className={ringLight.active ? "btn-gold" : "btn-dark"}
+                    onClick={() => updateRingLight({ active: !ringLight.active })}
+                  >
+                    <Lightbulb size={13} /> {ringLight.active ? "Turn Off Ring Light" : "Turn On Ring Light"}
+                  </button>
+                  <button
+                    type="button"
+                    className={`btn-dark ${clapStatus === "active" ? "active" : ""}`}
+                    onClick={toggleClap}
+                  >
+                    Double-Clap Wake: {clapStatus === "active" ? "ON" : clapStatus.toUpperCase()}
+                  </button>
+                </div>
+
+                <div style={{ fontSize: 11.5, color: "#94a3b8", marginBottom: 4 }}>
+                  Ring Light Brightness ({Math.round(ringLight.brightness * 100)}%)
+                </div>
+                <input
+                  type="range"
+                  min={0.15}
+                  max={1.0}
+                  step={0.05}
+                  value={ringLight.brightness}
+                  className="range-gold"
+                  onChange={(e) => updateRingLight({ brightness: Number(e.target.value) })}
+                />
+
+                <div className="row-gap" style={{ marginTop: 8 }}>
+                  {(["daylight", "warm", "cool", "cyber"] as const).map((tone) => (
+                    <button
+                      key={tone}
+                      type="button"
+                      className={`btn-dark ${ringLight.tone === tone ? "active" : ""}`}
+                      onClick={() => updateRingLight({ tone })}
+                    >
+                      {tone.charAt(0).toUpperCase() + tone.slice(1)}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div style={{ fontSize: 12, color: "#94a3b8", marginBottom: 6 }}>Window Tiling &amp; File Automation:</div>
+              <div className="row-gap">
+                <button
+                  type="button"
+                  className="btn-dark"
+                  onClick={() => fetch("/api/window", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ direction: "left" }) })}
+                >
+                  <Columns2 size={12} /> Snap Left
+                </button>
+                <button
+                  type="button"
+                  className="btn-dark"
+                  onClick={() => fetch("/api/window", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ direction: "right" }) })}
+                >
+                  <ArrowRight size={12} /> Snap Right
+                </button>
+                <button
+                  type="button"
+                  className="btn-dark"
+                  onClick={() => fetch("/api/window", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ direction: "maximize" }) })}
+                >
+                  <Maximize2 size={12} /> Maximize
+                </button>
+                <button
+                  type="button"
+                  className="btn-dark"
+                  onClick={() => sendCommand("Organize downloads")}
+                >
+                  <FolderKanban size={12} /> Organize Downloads
+                </button>
+              </div>
+            </section>
+
+            {/* 5. Universal Auto-Scroller */}
             <section className="panel">
               <div className="panel-head">
                 <span className="panel-title">
@@ -831,7 +1243,7 @@ export function App() {
               </div>
             </section>
 
-            {/* 3. PC Telemetry & Screenshots */}
+            {/* 6. PC Telemetry & Screenshots */}
             <section className="panel">
               <div className="panel-head">
                 <span className="panel-title">
@@ -899,7 +1311,43 @@ export function App() {
               </button>
             </div>
 
-            <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+            <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+              {/* Personalization & Offline Brain */}
+              <div className="metric-box">
+                <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 8 }}>
+                  Personalization &amp; Offline Brain
+                </div>
+                <div className="row-gap" style={{ marginBottom: 8 }}>
+                  <input
+                    className="hud-input"
+                    style={{ flex: 1 }}
+                    value={userNameInput}
+                    onChange={(e) => setUserNameInput(e.target.value)}
+                    placeholder="Preferred name (e.g. Sir, Abhinav)"
+                  />
+                  <button
+                    type="button"
+                    className="btn-gold"
+                    onClick={() => updateBrainConfig({ user_name: userNameInput.trim() || "Sir" })}
+                  >
+                    Save Name
+                  </button>
+                </div>
+                <div className="row-gap">
+                  <button
+                    type="button"
+                    className={`btn-dark ${wakeWordOnly ? "active" : ""}`}
+                    onClick={() => updateBrainConfig({ wake_word_only: !wakeWordOnly })}
+                  >
+                    Wake-Word Guard ("Jarvis"): {wakeWordOnly ? "ON" : "OFF (Always Listen)"}
+                  </button>
+                </div>
+                <div className="mono" style={{ fontSize: 11, color: "#94a3b8", marginTop: 8 }}>
+                  Engine: {brain.engine} · Ollama Local:{" "}
+                  {brain.ollama_available ? brain.ollama_models.join(", ") : "Not running (using built-in Offline Neural Core)"}
+                </div>
+              </div>
+
               {/* Phone Unlock PIN */}
               <div className="metric-box">
                 <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 6 }}>
@@ -928,7 +1376,7 @@ export function App() {
               {/* Phone Contact Aliases */}
               <div className="metric-box">
                 <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 8 }}>
-                  Voice Call Aliases (e.g. "Call my sister")
+                  Voice Call &amp; WhatsApp Aliases (e.g. "Call my sister")
                 </div>
                 <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
                   {contactRows.map(([name, num], idx) => (

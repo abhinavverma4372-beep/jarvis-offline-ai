@@ -12,6 +12,7 @@ import shutil
 import subprocess
 import threading
 import time
+import urllib.parse
 from typing import Any, Optional
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -591,6 +592,88 @@ class PhoneController:
 
         self._last_action = f"Calling {display}"
         return f"Calling {display} on your phone."
+
+    def _resolve_contact_number(self, serial: Optional[str], spoken_target: str) -> tuple[str, str]:
+        cleaned = re.sub(r"\b(my|on|in|phone|mobile|whatsapp|message|sms|text|to|please)\b", " ", spoken_target.lower())
+        cleaned = re.sub(r"\s+", " ", cleaned).strip()
+        if not cleaned:
+            return "", ""
+        digits = re.sub(r"[^\d+]", "", cleaned)
+        if len(re.sub(r"\D", "", digits)) >= 5:
+            return digits, cleaned.title()
+        with self._lock:
+            saved = dict(self._config.get("contacts", {}))
+        if cleaned in saved and saved[cleaned]:
+            return re.sub(r"[^\d+]", "", saved[cleaned]), cleaned.title()
+        close = difflib.get_close_matches(cleaned, [k for k, v in saved.items() if v], n=1, cutoff=0.72)
+        if close:
+            return re.sub(r"[^\d+]", "", saved[close[0]]), close[0].title()
+        if serial:
+            device_contacts = self._query_phone_contacts(serial)
+            if cleaned in device_contacts:
+                return device_contacts[cleaned], cleaned.title()
+            for cname, cnum in device_contacts.items():
+                if cleaned in cname:
+                    return cnum, cname.title()
+        return "", cleaned.title()
+
+    def send_whatsapp(self, recipient: str, message: str) -> str:
+        """Open a pre-filled WhatsApp message on connected Android phone (or desktop WhatsApp Web)."""
+        serial, _ = self._active_serial()
+        num, display = self._resolve_contact_number(serial, recipient)
+        if not num:
+            return (
+                f"Couldn't find a WhatsApp number for '{display or recipient}'. "
+                f"Add '{recipient.lower()}' in J.A.R.V.I.S. Settings -> Phone Contacts."
+            )
+        wa_num = re.sub(r"[^\d]", "", num)
+        url = f"https://wa.me/{wa_num}?text={urllib.parse.quote(message.strip())}"
+        if serial:
+            if self._is_screen_on(serial) is False:
+                self._run_adb(["shell", "input", "keyevent", "224"], serial=serial)
+                time.sleep(0.25)
+            ok, _, err_out = self._run_adb(
+                ["shell", "am", "start", "-a", "android.intent.action.VIEW", "-d", url],
+                serial=serial,
+                timeout=6.0,
+            )
+            if ok:
+                self._last_action = f"WhatsApp -> {display}"
+                return f"Prepared WhatsApp message to {display} on your phone."
+            return f"Failed to open WhatsApp on phone: {err_out}"
+
+        import webbrowser
+        webbrowser.open(url)
+        self._last_action = f"WhatsApp Web -> {display}"
+        return f"Opened WhatsApp Web message to {display} on your desktop."
+
+    def send_sms(self, recipient: str, message: str) -> str:
+        serial, err = self._active_serial()
+        if err or not serial:
+            return err or "Phone not connected."
+        num, display = self._resolve_contact_number(serial, recipient)
+        if not num:
+            return f"Couldn't find phone number for '{display or recipient}'."
+        ok, _, err_out = self._run_adb(
+            [
+                "shell",
+                "am",
+                "start",
+                "-a",
+                "android.intent.action.SENDTO",
+                "-d",
+                f"smsto:{num}",
+                "--es",
+                "sms_body",
+                message.strip(),
+            ],
+            serial=serial,
+            timeout=5.0,
+        )
+        if ok:
+            self._last_action = f"SMS -> {display}"
+            return f"Opened SMS composer for {display} on your phone."
+        return f"Failed to compose SMS: {err_out}"
 
     def key_action(self, action: str) -> str:
         serial, err = self._active_serial()

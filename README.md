@@ -7,8 +7,16 @@ An offline, voice-controlled **J.A.R.V.I.S. V6.5** desktop and Android phone aut
 - **J.A.R.V.I.S. V6.5 Visual HUD (`frontend/`)**:
   - **Holographic Boot Splash**: Cyan cognitive OS initialization screen transitioning into a pure-black 3D Golden Particle Sphere that pulses dynamically when J.A.R.V.I.S. listens or speaks (`"Welcome back."`).
   - **Clean Top Nav (`Home` · `Chat` · `Dashboard` + `⚙ Settings`)**: Minimal golden orb view with live voice subtitles on `Home`, command stream on `Chat`, and full Phone + Auto-Scroller + Telemetry controls on `Dashboard`.
+- **100% Offline Cognitive Brain & Persistent Memory (`backend/offline_brain.py`, `backend/memory_store.py`)**:
+  - **SQLite Vector-Style Memory (`jarvis_memory.db` & `personalization.json`)**: Stores long-term facts, preferences, and conversation turns across restarts (`"Remember that ..."`, `"What do you remember about ..."`), ranked locally via TF-IDF cosine similarity.
+  - **Offline Reminders & Alarms (`reminders.db`)**: Parses natural reminders (`"Remind me in 10 minutes to stretch"`, `"Remind me at 9 PM to call mom"`) and triggers SAPI5 voice alerts + Dynamic Island notifications automatically.
+  - **Built-in Offline Math, Units & Utilities + Local Ollama Discovery**: Evaluates math (`15% of 2400`), converts units (`5 miles to km`, `100 f to c`), generates passwords, and auto-detects any running local Ollama model (`http://127.0.0.1:11434`) with recalled memory context.
+- **Studio Ring Light, Clap Wake & Desktop Orchestration (`backend/ring_light.py`, `backend/clap_detector.py`, `backend/automator.py`)**:
+  - **Click-Through Screen Ring Light**: `"Turn on ring light"`, `"Ring light warmer"`, `"Ring light brighter"` — illuminates a studio edge halo without blocking clicks.
+  - **Double-Clap Wake (`sounddevice`)**: Hands-free offline acoustic trigger to wake voice listening.
+  - **Window Tiling, Brightness & File Organizer**: `"Snap window left/right"`, `"Maximize window"`, `"Set brightness to 70"`, `"Organize downloads"`, `"Find file ..."`, and `"Open my jarvis workspace"`.
 - **Android Phone Control via ADB (`backend/phone_controller.py`)**:
-  - **Hands-Free Phone Commands**: `"Unlock my phone"` (wakes screen, swipes lockscreen, enters your configured PIN), `"Lock my phone"`, `"Open JioHotstar in my phone"` / `"Open YouTube in my phone"` / `"Open WhatsApp in my phone"` (fuzzy-matches any installed Android app), `"Call my sister"` (uses saved aliases in Settings or live phone contacts), `"End call"`, `"Take phone screenshot"`, `"Phone home"`, `"Phone back"`, and `"Next short on phone"`.
+  - **Hands-Free Phone Commands**: `"Unlock my phone"`, `"Lock my phone"`, `"Open JioHotstar in my phone"` / `"Open YouTube in my phone"` / `"Open WhatsApp in my phone"`, `"Call my sister"`, `"Send WhatsApp to sister saying on my way"`, `"End call"`, `"Take phone screenshot"`, `"Phone home"`, `"Phone back"`, and `"Next short on phone"`.
   - **USB & Wireless Debugging**: Connect over USB or pair/connect via Wi-Fi ADB right from the Dashboard.
 - **Offline Voice Recognition (`System.Speech`) & TTS (`pyttsx3` / SAPI5)**: Recognizes desktop, scroller, and phone voice commands offline and responds aloud.
 - **Universal Auto-Scroller**:

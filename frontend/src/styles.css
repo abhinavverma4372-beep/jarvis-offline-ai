@@ -675,6 +675,52 @@ body,
   box-shadow: 0 24px 80px rgba(0, 0, 0, 0.85);
 }
 
+/* ==================== DYNAMIC ISLAND ALERT PILL ==================== */
+.dynamic-island {
+  position: fixed;
+  top: 64px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 45;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 18px;
+  border-radius: 999px;
+  background: rgba(8, 10, 14, 0.94);
+  border: 1px solid rgba(255, 183, 3, 0.55);
+  box-shadow: 0 10px 35px rgba(255, 183, 3, 0.22);
+  color: #fef3c7;
+  font-size: 13px;
+  font-weight: 600;
+  animation: bootFadeIn 0.22s ease;
+}
+
+.list-scroll {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  max-height: 185px;
+  overflow-y: auto;
+}
+
+.list-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: rgba(6, 8, 12, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  font-size: 12.5px;
+}
+
+.range-gold {
+  width: 100%;
+  accent-color: #ffb703;
+}
+
 @media (max-width: 720px) {
   .boot-card {
     grid-template-columns: 1fr;

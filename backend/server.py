@@ -1,4 +1,4 @@
-"""FastAPI + WebSocket server powering the offline J.A.R.V.I.S. HUD."""
+"""FastAPI + WebSocket server powering J.A.R.V.I.S. V6.5 Offline AI OS."""
 
 import asyncio
 import datetime
@@ -13,7 +13,10 @@ from pydantic import BaseModel
 
 from . import automator
 from .brain import JarvisBrain
+from .clap_detector import ClapWakeDetector
+from .memory_store import MemoryStore, ReminderStore, parse_reminder_phrase
 from .phone_controller import PhoneController
+from .ring_light import RingLightOverlay
 from .scroller import UniversalScroller
 from .tts import OfflineSpeaker
 from .voice_listener import OfflineVoiceListener
@@ -22,7 +25,7 @@ BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FRONTEND_DIST = os.path.join(BASE_DIR, "frontend", "dist")
 SCREENSHOT_DIR = os.path.join(BASE_DIR, "screenshots")
 
-app = FastAPI(title="J.A.R.V.I.S. Offline AI Server")
+app = FastAPI(title="J.A.R.V.I.S. V6.5 Offline AI Server")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -74,10 +77,46 @@ def on_scroller_tick(st: dict[str, Any]) -> None:
     manager.broadcast_threadsafe({"type": "scroller", "scroller": st})
 
 
+def on_reminder_due(item: dict[str, Any]) -> None:
+    msg = f"Reminder: {item['text']}"
+    speaker.speak(msg)
+    manager.broadcast_threadsafe(
+        {
+            "type": "reminder_alert",
+            "reminder": item,
+            "reminders": reminders.list_reminders(),
+            "subtitle": msg,
+        }
+    )
+
+
+def on_clap_status(status: str) -> None:
+    manager.broadcast_threadsafe({"type": "clap_status", "status": status})
+
+
+def on_double_clap() -> None:
+    if voice.status not in ("listening", "starting"):
+        voice.start()
+    speaker.speak("Yes, I am listening.")
+    manager.broadcast_threadsafe({"type": "subtitle", "text": "double clap detected — listening"})
+
+
 speaker = OfflineSpeaker(on_state=on_speaker_state)
 scroller = UniversalScroller(on_tick=on_scroller_tick)
 phone = PhoneController()
-brain = JarvisBrain(scroller=scroller, speaker=speaker, phone=phone)
+memory = MemoryStore()
+reminders = ReminderStore(on_due=on_reminder_due)
+ring_light = RingLightOverlay()
+clap = ClapWakeDetector(on_double_clap=on_double_clap, on_status=on_clap_status)
+brain = JarvisBrain(
+    scroller=scroller,
+    speaker=speaker,
+    phone=phone,
+    memory=memory,
+    reminders=reminders,
+    ring_light=ring_light,
+    clap=clap,
+)
 
 
 def record_and_broadcast_command(source: str, user_text: str, result: dict[str, Any], confidence: float = 1.0) -> dict[str, Any]:
@@ -94,13 +133,24 @@ def record_and_broadcast_command(source: str, user_text: str, result: dict[str, 
     command_history.insert(0, entry)
     del command_history[40:]
     manager.broadcast_threadsafe(
-        {"type": "command_event", "entry": entry, "scroller": scroller.state(), "phone": phone.status(detailed=False)}
+        {
+            "type": "command_event",
+            "entry": entry,
+            "scroller": scroller.state(),
+            "phone": phone.status(detailed=False),
+            "ring_light": ring_light.status(),
+            "memories": memory.list_memories(limit=30),
+            "reminders": reminders.list_reminders(),
+            "brain": brain.offline_brain.status(),
+        }
     )
     return entry
 
 
 def on_voice_transcript(text: str, confidence: float) -> None:
-    result = brain.handle_command(text)
+    result = brain.handle_command(text, source="voice")
+    if result["intent"] == "ignored_no_wake":
+        return
     record_and_broadcast_command("voice", text, result, confidence=confidence)
 
 
@@ -114,6 +164,8 @@ voice = OfflineVoiceListener(on_transcript=on_voice_transcript, on_status=on_voi
 @app.on_event("startup")
 async def on_startup() -> None:
     manager.set_loop(asyncio.get_running_loop())
+    if memory.personalization.get("clap_wake"):
+        clap.start()
 
     async def telemetry_loop() -> None:
         tick_idx = 0
@@ -129,8 +181,11 @@ async def on_startup() -> None:
                         "telemetry": t_state,
                         "scroller": scroller.state(),
                         "phone": p_state,
+                        "ring_light": ring_light.status(),
+                        "clap_status": clap.status,
                         "voice_status": voice.status,
                         "speaker": {"speaking": speaker.speaking, "muted": speaker.muted},
+                        "brain": brain.offline_brain.status(),
                     }
                 )
 
@@ -171,6 +226,7 @@ class TtsBody(BaseModel):
 class PhoneActionBody(BaseModel):
     action: str
     target: str = ""
+    message: str = ""
 
 
 class PhoneConnectBody(BaseModel):
@@ -182,6 +238,33 @@ class PhoneConfigBody(BaseModel):
     pin: str | None = None
     contacts: dict[str, str] | None = None
     wireless_address: str | None = None
+
+
+class MemoryBody(BaseModel):
+    content: str
+    category: str = "fact"
+
+
+class ReminderBody(BaseModel):
+    text: str
+    minutes: float | None = None
+
+
+class RingLightBody(BaseModel):
+    active: bool | None = None
+    brightness: float | None = None
+    tone: str | None = None
+
+
+class BrainConfigBody(BaseModel):
+    user_name: str | None = None
+    brain_mode: str | None = None
+    ollama_model: str | None = None
+    wake_word_only: bool | None = None
+
+
+class WindowTileBody(BaseModel):
+    direction: str
 
 
 @app.get("/api/state")
@@ -196,6 +279,12 @@ def get_state() -> dict[str, Any]:
         "scroller": scroller.state(),
         "phone": phone.status(detailed=True),
         "phone_config": phone.get_config(),
+        "ring_light": ring_light.status(),
+        "clap_status": clap.status,
+        "brain": brain.offline_brain.status(),
+        "personalization": dict(memory.personalization),
+        "memories": memory.list_memories(limit=30),
+        "reminders": reminders.list_reminders(),
         "voice_status": voice.status,
         "speaker": {"speaking": speaker.speaking, "muted": speaker.muted},
         "history": command_history,
@@ -205,7 +294,8 @@ def get_state() -> dict[str, Any]:
 
 @app.post("/api/welcome")
 def post_welcome() -> dict[str, Any]:
-    reply = "Welcome back."
+    name = str(memory.personalization.get("user_name", "Sir")).strip()
+    reply = "Welcome back." if name.lower() in ("sir", "") else f"Welcome back, {name}."
     speaker.speak(reply)
     manager.broadcast_threadsafe({"type": "subtitle", "text": "welcome back"})
     return {"ok": True, "reply": reply}
@@ -213,7 +303,7 @@ def post_welcome() -> dict[str, Any]:
 
 @app.post("/api/command")
 def post_command(body: CommandBody) -> dict[str, Any]:
-    result = brain.handle_command(body.text)
+    result = brain.handle_command(body.text, source="hud")
     entry = record_and_broadcast_command("hud", body.text, result)
     return {"ok": True, "entry": entry, "scroller": scroller.state()}
 
@@ -278,6 +368,114 @@ def toggle_tts(body: TtsBody) -> dict[str, Any]:
     return {"ok": True, "muted": speaker.muted}
 
 
+@app.post("/api/clap")
+def toggle_clap(body: VoiceToggleBody) -> dict[str, Any]:
+    status = clap.start() if body.enabled else clap.stop()
+    memory.update_personalization({"clap_wake": bool(body.enabled)})
+    return {"ok": True, "status": status}
+
+
+@app.get("/api/ring_light")
+def get_ring_light() -> dict[str, Any]:
+    return {"ok": True, "ring_light": ring_light.status()}
+
+
+@app.post("/api/ring_light")
+def update_ring_light(body: RingLightBody) -> dict[str, Any]:
+    if body.active is True:
+        st = ring_light.turn_on(tone=body.tone, brightness=body.brightness)
+    elif body.active is False:
+        st = ring_light.turn_off()
+    else:
+        if body.brightness is not None:
+            with ring_light._lock:
+                ring_light.brightness = max(0.15, min(1.0, float(body.brightness)))
+        st = ring_light.adjust(tone=body.tone)
+    manager.broadcast_threadsafe({"type": "ring_light", "ring_light": st})
+    return {"ok": True, "ring_light": st}
+
+
+@app.get("/api/brain")
+def get_brain_status() -> dict[str, Any]:
+    return {
+        "ok": True,
+        "brain": brain.offline_brain.status(),
+        "personalization": dict(memory.personalization),
+    }
+
+
+@app.post("/api/brain")
+def update_brain_config(body: BrainConfigBody) -> dict[str, Any]:
+    p = memory.update_personalization(
+        {
+            "user_name": body.user_name,
+            "brain_mode": body.brain_mode,
+            "ollama_model": body.ollama_model,
+            "wake_word_only": body.wake_word_only,
+        }
+    )
+    st = brain.offline_brain.status()
+    return {"ok": True, "brain": st, "personalization": p}
+
+
+@app.get("/api/memory")
+def list_memories() -> dict[str, Any]:
+    return {"ok": True, "memories": memory.list_memories(limit=50)}
+
+
+@app.post("/api/memory")
+def create_memory(body: MemoryBody) -> dict[str, Any]:
+    item = memory.add_memory(body.content, category=body.category)
+    return {"ok": True, "item": item, "memories": memory.list_memories(limit=50)}
+
+
+@app.delete("/api/memory/{memory_id}")
+def remove_memory(memory_id: int) -> dict[str, Any]:
+    ok = memory.delete_memory(memory_id)
+    return {"ok": ok, "memories": memory.list_memories(limit=50)}
+
+
+@app.get("/api/reminders")
+def get_reminders() -> dict[str, Any]:
+    return {"ok": True, "reminders": reminders.list_reminders()}
+
+
+@app.post("/api/reminders")
+def create_reminder(body: ReminderBody) -> dict[str, Any]:
+    import time
+
+    if body.minutes is not None:
+        due_ts = time.time() + max(5.0, float(body.minutes) * 60.0)
+        item = reminders.add_reminder(body.text, due_ts)
+    else:
+        parsed = parse_reminder_phrase(body.text)
+        if parsed:
+            task, due_ts = parsed
+            item = reminders.add_reminder(task, due_ts)
+        else:
+            item = reminders.add_reminder(body.text, time.time() + 300.0)
+    return {"ok": True, "item": item, "reminders": reminders.list_reminders()}
+
+
+@app.delete("/api/reminders/{reminder_id}")
+def remove_reminder(reminder_id: int) -> dict[str, Any]:
+    ok = reminders.delete_reminder(reminder_id)
+    return {"ok": ok, "reminders": reminders.list_reminders()}
+
+
+@app.post("/api/window")
+def window_tile(body: WindowTileBody) -> dict[str, Any]:
+    reply = automator.tile_window(body.direction)
+    return {"ok": True, "reply": reply}
+
+
+@app.post("/api/files/organize")
+def organize_files_api(folder: str = "downloads") -> dict[str, Any]:
+    reply = automator.organize_folder(folder)
+    speaker.speak(reply)
+    return {"ok": True, "reply": reply}
+
+
 @app.get("/api/phone/status")
 def get_phone_status() -> dict[str, Any]:
     return {"ok": True, "phone": phone.status(detailed=True), "config": phone.get_config()}
@@ -315,6 +513,7 @@ def connect_phone(body: PhoneConnectBody) -> dict[str, Any]:
 def run_phone_action(body: PhoneActionBody) -> dict[str, Any]:
     act = body.action.strip().lower()
     tgt = body.target.strip()
+    msg_txt = body.message.strip()
     reply = ""
     action_tag = f"phone:{act}"
     if act == "unlock":
@@ -327,6 +526,12 @@ def run_phone_action(body: PhoneActionBody) -> dict[str, Any]:
     elif act == "call":
         reply = phone.call_contact(tgt)
         action_tag = f"phone:call:{tgt}"
+    elif act == "whatsapp":
+        reply = phone.send_whatsapp(tgt, msg_txt or "Hi!")
+        action_tag = f"phone:whatsapp:{tgt}"
+    elif act == "sms":
+        reply = phone.send_sms(tgt, msg_txt or "Hi!")
+        action_tag = f"phone:sms:{tgt}"
     elif act == "screenshot":
         fname, reply = phone.take_screenshot()
         action_tag = f"screenshot:{fname}" if fname else "phone:screenshot_error"

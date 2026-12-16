@@ -5,4 +5,7 @@ frontend/dist/
 screenshots/
 .env
 *.log
+*.db
 phone_config.json
+personalization.json
+my_workspaces.json
