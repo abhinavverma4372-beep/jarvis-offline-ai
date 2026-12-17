@@ -1,45 +1,57 @@
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import {
-  Activity,
   ArrowDown,
   ArrowLeft,
   ArrowRight,
   ArrowUp,
   Bell,
+  Box,
   Brain,
   Camera,
   Columns2,
+  Command,
   Cpu,
+  Download,
+  FileText,
   FolderKanban,
   HardDrive,
   Home,
+  Image as ImageIcon,
   LayoutDashboard,
   Lightbulb,
   Lock,
+  MapPin,
   Maximize2,
   MessageSquare,
   Mic,
   MicOff,
+  Music,
+  OctagonAlert,
   Phone,
   PhoneCall,
   PhoneOff,
   Play,
   Plus,
+  Presentation,
   RotateCcw,
   Send,
   Settings,
   Smartphone,
   Square,
   Trash2,
+  Undo2,
   Unlock,
   Volume2,
   VolumeX,
   Wifi,
   X,
+  Youtube,
   Zap,
 } from "lucide-react";
 import { BootSplash } from "./components/BootSplash";
 import { GoldenCoreCanvas } from "./components/GoldenCoreCanvas";
+import { PowerSpotlight } from "./components/PowerSpotlight";
+import { Viewport3DModal } from "./components/Viewport3DModal";
 
 type NavTab = "home" | "chat" | "dashboard";
 
@@ -51,6 +63,7 @@ interface Telemetry {
   disk_percent: number;
   battery_percent: number | null;
   battery_plugged: boolean;
+  battery_time_str?: string;
   active_window: string;
   timestamp: string;
 }
@@ -125,6 +138,12 @@ interface ReminderItem {
   triggered: number;
 }
 
+interface CommandArtifact {
+  type: "pdf" | "pptx" | "image" | "code";
+  name: string;
+  url: string;
+}
+
 interface CommandEntry {
   id: number;
   time: string;
@@ -134,17 +153,20 @@ interface CommandEntry {
   intent: string;
   reply: string;
   action: string;
+  artifact?: CommandArtifact | null;
 }
 
 const QUICK_COMMANDS = [
   "Unlock my phone",
   "Open JioHotstar in my phone",
   "Call my sister",
-  "Turn on ring light",
+  "Generate 3D model of Iron Man Mark 85",
+  "Generate PDF on World War",
+  "Generate PPT on Artificial Intelligence",
+  "Generate an image of Iron Man",
+  "Open test workspace",
+  "Undo",
   "Activate auto scrolling",
-  "Snap window left",
-  "Remind me in 10 minutes to take a break",
-  "System status",
 ];
 
 const QUICK_PHONE_APPS = [
@@ -162,6 +184,8 @@ export function App() {
   const [showSplash, setShowSplash] = useState(true);
   const [tab, setTab] = useState<NavTab>("home");
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [spotlightOpen, setSpotlightOpen] = useState(false);
+  const [viewport3DModel, setViewport3DModel] = useState<string | null>(null);
 
   const [connected, setConnected] = useState(false);
   const [voiceStatus, setVoiceStatus] = useState("off");
@@ -242,7 +266,7 @@ export function App() {
   const [screenshots, setScreenshots] = useState<string[]>([]);
   const [cmdText, setCmdText] = useState("");
 
-  // Inputs for Phone, WhatsApp, Memory, Reminders, Settings
+  // Inputs for Phone, WhatsApp, Memory, Reminders, Creators, Settings
   const [phoneAppInput, setPhoneAppInput] = useState("");
   const [phoneCallInput, setPhoneCallInput] = useState("");
   const [waRecipient, setWaRecipient] = useState("sister");
@@ -253,6 +277,7 @@ export function App() {
   const [memoryInput, setMemoryInput] = useState("");
   const [reminderInput, setReminderInput] = useState("");
   const [userNameInput, setUserNameInput] = useState("Sir");
+  const [ytHandle, setYtHandle] = useState("@jarvis_ai_spark");
   const [pinInput, setPinInput] = useState("");
   const [contactRows, setContactRows] = useState<[string, string][]>([
     ["sister", ""],
@@ -269,6 +294,29 @@ export function App() {
       setIslandBanner((cur) => (cur === text ? "" : cur));
     }, 5500);
   }, []);
+
+  const triggerPanic = useCallback(async () => {
+    const r = await fetch("/api/panic", { method: "POST" });
+    const d = await r.json();
+    flashIsland(d.reply || "Emergency Stop Executed");
+  }, [flashIsland]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.code === "Space") {
+        e.preventDefault();
+        setSpotlightOpen((v) => !v);
+      } else if (e.ctrlKey && e.altKey && e.code === "Escape") {
+        e.preventDefault();
+        triggerPanic();
+      } else if (e.code === "Escape") {
+        setSpotlightOpen(false);
+        setViewport3DModel(null);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [triggerPanic]);
 
   useEffect(() => {
     const proto = window.location.protocol === "https:" ? "wss" : "ws";
@@ -330,6 +378,12 @@ export function App() {
           setSpeaker({ speaking: msg.speaking, muted: msg.muted });
         } else if (msg.type === "subtitle") {
           setSubtitle(msg.text);
+        } else if (msg.type === "panic") {
+          setScroller(msg.scroller);
+          setRingLight(msg.ring_light);
+          setVoiceStatus(msg.voice_status);
+          setClapStatus(msg.clap_status);
+          flashIsland("Emergency Kill Switch Activated");
         } else if (msg.type === "reminder_alert") {
           if (msg.reminders) setReminders(msg.reminders);
           setSubtitle(msg.subtitle);
@@ -345,6 +399,14 @@ export function App() {
           if (msg.brain) setBrain(msg.brain);
           setSubtitle(msg.entry.input);
           setLastReply(msg.entry.reply);
+          if (msg.ui_command) {
+            const cmd: string = msg.ui_command;
+            if (cmd === "nav:chat") setTab("chat");
+            else if (cmd === "nav:dashboard") setTab("dashboard");
+            else if (cmd === "nav:home") setTab("home");
+            else if (cmd === "nav:settings") setSettingsOpen(true);
+            else if (cmd.startsWith("viewport3d:")) setViewport3DModel(cmd.slice("viewport3d:".length));
+          }
           if (msg.entry.action?.startsWith("screenshot:")) {
             const fname = msg.entry.action.split(":")[1];
             if (fname) setScreenshots((prev) => [fname, ...prev].slice(0, 8));
@@ -544,6 +606,18 @@ export function App() {
     setNewContactNum("");
   }
 
+  const dynamicLiveStatus =
+    islandBanner ||
+    (scroller.active
+      ? `Auto-Scroll Active (${scroller.scrolls_count} scrolled)`
+      : ringLight.active
+      ? `Ring Light ${Math.round(ringLight.brightness * 100)}%`
+      : speaker.speaking
+      ? "Speaking..."
+      : voiceStatus === "listening"
+      ? "Listening..."
+      : "");
+
   return (
     <>
       {showSplash && <BootSplash onComplete={handleSplashDone} />}
@@ -552,19 +626,24 @@ export function App() {
         speaking={speaker.speaking}
         listening={voiceStatus === "listening"}
         active={scroller.active || phone.connected || ringLight.active}
-        dimmed={tab !== "home"}
+        dimmed={tab === "dashboard"}
+        dockedRight={tab === "chat"}
+        showConstellation={tab === "chat"}
       />
 
-      {/* Dynamic Island Notification Pill */}
-      {islandBanner && (
+      {/* Dynamic Island Notification Pill (Short #5) */}
+      {dynamicLiveStatus && (
         <div className="dynamic-island">
-          <Bell size={15} color="#ffb703" />
-          <span>{islandBanner}</span>
+          <Bell size={14} color="#ffb703" />
+          <span>Jarvis Assistant · {dynamicLiveStatus}</span>
+          <button type="button" className="panic-btn" onClick={triggerPanic} title="Emergency Kill Switch (Ctrl+Alt+Esc)">
+            <OctagonAlert size={12} /> PANIC STOP
+          </button>
         </div>
       )}
 
       <div className="app-shell">
-        {/* Top Bar matching the video: Settings left | Home/Chat/Dashboard center | Voice right */}
+        {/* Top Bar matching the video: Settings/Spotlight left | Home/Chat/Dashboard center | Voice/Panic right */}
         <header className="top-bar">
           <div className="top-left">
             <button
@@ -574,6 +653,14 @@ export function App() {
               onClick={() => setSettingsOpen(true)}
             >
               <Settings size={16} />
+            </button>
+            <button
+              type="button"
+              className="icon-btn"
+              title="Power Jarvis Spotlight (Ctrl+Space)"
+              onClick={() => setSpotlightOpen(true)}
+            >
+              <Command size={15} />
             </button>
 
             <span className={`status-badge ${phone.connected ? "ok" : "warn"}`}>
@@ -644,7 +731,7 @@ export function App() {
                   className="home-cmd-input"
                   value={cmdText}
                   onChange={(e) => setCmdText(e.target.value)}
-                  placeholder='Speak or type: "Unlock my phone", "Open JioHotstar in my phone", "Call my sister", "Turn on ring light"...'
+                  placeholder='Speak or type: "Unlock my phone", "Open JioHotstar in my phone", "Generate 3D model of Iron Man Mark 85"...'
                 />
                 <button type="submit" className="btn-gold">
                   <Send size={13} /> Run
@@ -661,12 +748,15 @@ export function App() {
                 <button type="button" className="btn-dark" onClick={() => sendCommand("Call my sister")}>
                   <PhoneCall size={13} color="#ffb703" /> Call Sister
                 </button>
+                <button type="button" className="btn-dark" onClick={() => setViewport3DModel("Iron Man Mark 85")}>
+                  <Box size={13} color="#00f0ff" /> 3D Hologram
+                </button>
                 <button
                   type="button"
                   className={`btn-dark ${ringLight.active ? "active" : ""}`}
                   onClick={() => updateRingLight({ active: !ringLight.active })}
                 >
-                  <Lightbulb size={13} color="#ffb703" /> {ringLight.active ? "Ring Light ON" : "Ring Light"}
+                  <Lightbulb size={13} color="#ffb703" /> Ring Light
                 </button>
                 <button
                   type="button"
@@ -680,73 +770,78 @@ export function App() {
           </main>
         )}
 
-        {/* ==================== CHAT VIEW ==================== */}
+        {/* ==================== CHAT VIEW (EXACT SHORTS #11 & #16 LAYOUT) ==================== */}
         {tab === "chat" && (
-          <main className="chat-stage">
-            <section className="panel">
-              <div className="panel-head">
-                <span className="panel-title">
-                  <Brain size={15} color="#ffb703" /> J.A.R.V.I.S. Offline Brain &amp; Command Stream
-                </span>
-                <span className="tag mono">
-                  {brain.active_model ? `OLLAMA: ${brain.active_model}` : "100% OFFLINE NEURAL CORE"} ·{" "}
-                  {connected ? "LINKED" : "OFFLINE"}
-                </span>
-              </div>
-
-              <form className="row-gap" onSubmit={handleSubmit} style={{ marginBottom: 12 }}>
-                <input
-                  className="hud-input"
-                  style={{ flex: 1 }}
-                  value={cmdText}
-                  onChange={(e) => setCmdText(e.target.value)}
-                  placeholder='Ask anything offline, store memory ("Remember that..."), set reminders, or command your phone/PC...'
-                />
-                <button type="submit" className="btn-gold">
-                  <Send size={13} /> Execute
-                </button>
-              </form>
-
-              <div className="row-gap">
-                {QUICK_COMMANDS.map((q) => (
-                  <button key={q} type="button" className="btn-dark" onClick={() => sendCommand(q)}>
-                    <Zap size={12} color="#ffb703" /> {q}
-                  </button>
-                ))}
-              </div>
-            </section>
-
-            <section className="panel">
-              <div className="panel-head">
-                <span className="panel-title">Conversation &amp; Execution Log</span>
-                <span className="mono" style={{ fontSize: 11, color: "#94a3b8" }}>
-                  {history.length} events · {telemetry.timestamp}
-                </span>
-              </div>
-
-              <div className="chat-feed">
+          <main className="chat-split-stage">
+            <div className="chat-left-col">
+              <div className="chat-feed-clean">
                 {history.length === 0 ? (
-                  <div style={{ color: "#94a3b8", fontSize: 13 }}>
-                    Try: <b>"Unlock my phone"</b>, <b>"Remember my Wi-Fi password is..."</b>,{" "}
-                    <b>"Remind me in 5 minutes to stretch"</b>, <b>"15% of 2400"</b>, or{" "}
-                    <b>"Turn on ring light"</b>.
+                  <div className="chat-msg-block">
+                    <div className="chat-speaker-jarvis">
+                      Jarvis: Offline Cognitive Core ready ({brain.active_model || "Built-in Neural Engine"}). Try
+                      generating PDFs, PowerPoint decks, 3D holograms, or controlling your phone!
+                    </div>
                   </div>
                 ) : (
                   history.map((item) => (
-                    <div key={item.id} className="chat-item">
+                    <div key={item.id} className="chat-msg-block">
                       <div className="chat-meta">
-                        <span className="mono">
-                          {item.time} · {item.source.toUpperCase()}
+                        <span className="chat-speaker-user">
+                          {brain.user_name}: {item.input}
                         </span>
                         <span className="tag mono">{item.action}</span>
                       </div>
-                      <div style={{ fontWeight: 600, fontSize: 13.5, marginBottom: 4 }}>"{item.input}"</div>
-                      <div style={{ fontSize: 13, color: "#fcd34d" }}>{item.reply}</div>
+                      <div className="chat-speaker-jarvis">Jarvis: {item.reply}</div>
+                      {item.artifact && (
+                        <div className="chat-artifact-card">
+                          {item.artifact.type === "image" && (
+                            <img src={item.artifact.url} alt={item.artifact.name} className="chat-artifact-img" />
+                          )}
+                          <a
+                            href={item.artifact.url}
+                            download={item.artifact.name}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="btn-dark"
+                          >
+                            <Download size={12} color="#00f0ff" /> Save / Open {item.artifact.name}
+                          </a>
+                        </div>
+                      )}
                     </div>
                   ))
                 )}
               </div>
-            </section>
+
+              <div className="row-gap">
+                {QUICK_COMMANDS.slice(0, 6).map((q) => (
+                  <button key={q} type="button" className="btn-dark" onClick={() => sendCommand(q)}>
+                    <Zap size={11} color="#ffb703" /> {q}
+                  </button>
+                ))}
+              </div>
+
+              <form className="home-cmd-form" onSubmit={handleSubmit}>
+                <input
+                  className="home-cmd-input"
+                  value={cmdText}
+                  onChange={(e) => setCmdText(e.target.value)}
+                  placeholder="Type your message here..."
+                />
+                <button type="submit" className="btn-gold">
+                  <Send size={13} /> Send
+                </button>
+              </form>
+            </div>
+
+            <div className="chat-right-orb-meta">
+              <div className="mono" style={{ fontSize: 12, color: "#ffd166" }}>
+                {voiceStatus === "listening" ? "Listening..." : connected ? "Core Online" : "Reconnecting..."}
+              </div>
+              <div className="mono" style={{ fontSize: 11, color: "#94a3b8", marginTop: 4 }}>
+                {brain.active_model ? `Ollama: ${brain.active_model}` : "100% Offline Brain"}
+              </div>
+            </div>
           </main>
         )}
 
@@ -882,7 +977,6 @@ export function App() {
                 </button>
               </form>
 
-              {/* Quick WhatsApp */}
               <form
                 className="row-gap"
                 style={{ marginBottom: 10 }}
@@ -913,7 +1007,6 @@ export function App() {
                 </button>
               </form>
 
-              {/* Wireless ADB Connect */}
               <form onSubmit={connectWirelessAdb} className="row-gap">
                 <Wifi size={14} color="#ffb703" />
                 <input
@@ -941,7 +1034,74 @@ export function App() {
               )}
             </section>
 
-            {/* 2. Offline Cognitive Brain & Vector Memory */}
+            {/* 2. Jarvis Generators, 3D Viewport, Workspace & Undo */}
+            <section className="panel">
+              <div className="panel-head">
+                <span className="panel-title">
+                  <Box size={16} color="#00f0ff" /> Spark Generators, 3D &amp; Workspace
+                </span>
+                <button type="button" className="btn-dark" onClick={() => sendCommand("Undo")}>
+                  <Undo2 size={12} /> Undo Last
+                </button>
+              </div>
+
+              <div className="row-gap" style={{ marginBottom: 12 }}>
+                <button type="button" className="btn-gold" onClick={() => setViewport3DModel("Iron Man Mark 85")}>
+                  <Box size={13} /> 3D Iron Man Mark 85
+                </button>
+                <button type="button" className="btn-dark" onClick={() => sendCommand("Generate PDF on World War")}>
+                  <FileText size={13} color="#ffb703" /> Generate PDF
+                </button>
+                <button type="button" className="btn-dark" onClick={() => sendCommand("Generate PPT on Artificial Intelligence")}>
+                  <Presentation size={13} color="#ffb703" /> Generate PPTX
+                </button>
+                <button type="button" className="btn-dark" onClick={() => sendCommand("Generate an image of Iron Man")}>
+                  <ImageIcon size={13} color="#ffb703" /> Generate Image
+                </button>
+                <button type="button" className="btn-dark" onClick={() => sendCommand("Make a Java calculator and open in VS Code")}>
+                  <Command size={13} color="#ffb703" /> Java Calc -&gt; Code
+                </button>
+                <button type="button" className="btn-dark" onClick={() => sendCommand("Open test workspace")}>
+                  <FolderKanban size={13} color="#00f0ff" /> Test Workspace
+                </button>
+                <button type="button" className="btn-dark" onClick={() => sendCommand("Route from Goa to Mumbai")}>
+                  <MapPin size={13} color="#ffb703" /> Maps Route
+                </button>
+                <button type="button" className="btn-dark" onClick={() => sendCommand("Play music")}>
+                  <Music size={13} color="#ffb703" /> Play Music
+                </button>
+                <button type="button" className="btn-dark" onClick={() => sendCommand(`Check YouTube stats for ${ytHandle}`)}>
+                  <Youtube size={13} color="#f43f5e" /> YT Stats
+                </button>
+                <button type="button" className="btn-dark danger" onClick={() => sendCommand("Lock laptop")}>
+                  <Lock size={13} /> Lock PC
+                </button>
+              </div>
+
+              <div className="metric-box">
+                <div className="row-gap" style={{ justifyContent: "space-between", marginBottom: 6 }}>
+                  <span style={{ fontSize: 12, color: "#94a3b8" }}>YouTube Channel Handle for Stats</span>
+                </div>
+                <div className="row-gap">
+                  <input
+                    className="hud-input"
+                    style={{ flex: 1 }}
+                    value={ytHandle}
+                    onChange={(e) => setYtHandle(e.target.value)}
+                    placeholder="@jarvis_ai_spark"
+                  />
+                  <button
+                    type="button"
+                    className="btn-dark"
+                    onClick={() => updateBrainConfig({ youtube_handle: ytHandle })}
+                  >
+                    Save
+                  </button>
+                </div>
+              </div>
+            </section>
+
+            {/* 3. Offline Cognitive Brain & Vector Memory */}
             <section className="panel">
               <div className="panel-head">
                 <span className="panel-title">
@@ -975,7 +1135,7 @@ export function App() {
                   style={{ flex: 1 }}
                   value={memoryInput}
                   onChange={(e) => setMemoryInput(e.target.value)}
-                  placeholder="Store persistent fact (e.g. Sister's birthday is June 12)..."
+                  placeholder="Store persistent fact (e.g. My friend's name is Naved)..."
                 />
                 <button type="submit" className="btn-gold">
                   <Plus size={13} /> Save
@@ -1005,7 +1165,7 @@ export function App() {
               </div>
             </section>
 
-            {/* 3. Reminders & Alarms (reminders.db) */}
+            {/* 4. Reminders & Alarms (reminders.db) */}
             <section className="panel">
               <div className="panel-head">
                 <span className="panel-title">
@@ -1020,7 +1180,7 @@ export function App() {
                   style={{ flex: 1 }}
                   value={reminderInput}
                   onChange={(e) => setReminderInput(e.target.value)}
-                  placeholder='e.g. "Remind me in 5 minutes to check build"'
+                  placeholder='e.g. "Remind me in 10 seconds" or "4 second ke baad alarm lagao"'
                 />
                 <button type="submit" className="btn-gold">
                   <Plus size={13} /> Set
@@ -1053,7 +1213,7 @@ export function App() {
               </div>
             </section>
 
-            {/* 4. Studio Ring Light, Clap Sensor & Window Tiling */}
+            {/* 5. Studio Ring Light, Clap Sensor & Window Tiling */}
             <section className="panel">
               <div className="panel-head">
                 <span className="panel-title">
@@ -1107,7 +1267,7 @@ export function App() {
                 </div>
               </div>
 
-              <div style={{ fontSize: 12, color: "#94a3b8", marginBottom: 6 }}>Window Tiling &amp; File Automation:</div>
+              <div style={{ fontSize: 12, color: "#94a3b8", marginBottom: 6 }}>Window Tiling, Brightness &amp; Files:</div>
               <div className="row-gap">
                 <button
                   type="button"
@@ -1130,26 +1290,27 @@ export function App() {
                 >
                   <Maximize2 size={12} /> Maximize
                 </button>
-                <button
-                  type="button"
-                  className="btn-dark"
-                  onClick={() => sendCommand("Organize downloads")}
-                >
+                <button type="button" className="btn-dark" onClick={() => sendCommand("Full brightness")}>
+                  100% Brightness
+                </button>
+                <button type="button" className="btn-dark" onClick={() => sendCommand("Organize downloads")}>
                   <FolderKanban size={12} /> Organize Downloads
                 </button>
               </div>
             </section>
 
-            {/* 5. Universal Auto-Scroller */}
+            {/* 6. Universal Auto-Scroller & Host Telemetry */}
             <section className="panel">
               <div className="panel-head">
                 <span className="panel-title">
-                  <Zap size={16} color="#ffb703" /> Universal Auto-Scroller
+                  <Zap size={16} color="#ffb703" /> Universal Auto-Scroller &amp; Telemetry
                 </span>
-                <span className="tag mono">{scroller.active ? "ACTIVE" : "STANDBY"}</span>
+                <button type="button" className="btn-dark" onClick={() => sendCommand("Take screenshot")}>
+                  <Camera size={12} /> PC Shot
+                </button>
               </div>
 
-              <div className="row-gap" style={{ marginBottom: 12 }}>
+              <div className="row-gap" style={{ marginBottom: 10 }}>
                 <button
                   type="button"
                   className={scroller.active ? "btn-dark danger" : "btn-gold"}
@@ -1158,64 +1319,15 @@ export function App() {
                   {scroller.active ? <Square size={12} /> : <Play size={12} />}
                   {scroller.active ? "Stop Auto-Scroll" : "Start Auto-Scroll"}
                 </button>
-                <button
-                  type="button"
-                  className="btn-dark"
-                  onClick={() => fetch("/api/scroller/prev", { method: "POST" })}
-                >
+                <button type="button" className="btn-dark" onClick={() => fetch("/api/scroller/prev", { method: "POST" })}>
                   <ArrowUp size={13} /> Prev
                 </button>
-                <button
-                  type="button"
-                  className="btn-dark"
-                  onClick={() => fetch("/api/scroller/next", { method: "POST" })}
-                >
+                <button type="button" className="btn-dark" onClick={() => fetch("/api/scroller/next", { method: "POST" })}>
                   <ArrowDown size={13} /> Next
                 </button>
               </div>
 
-              <div className="row-gap" style={{ marginBottom: 10 }}>
-                <button
-                  type="button"
-                  className={`btn-dark ${scroller.mode === "smart_shorts" ? "active" : ""}`}
-                  onClick={() => updateScroller({ mode: "smart_shorts" })}
-                >
-                  Exact End-of-Short
-                </button>
-                <button
-                  type="button"
-                  className={`btn-dark ${scroller.mode === "shorts" ? "active" : ""}`}
-                  onClick={() => updateScroller({ mode: "shorts" })}
-                >
-                  Fixed Timer
-                </button>
-                <button
-                  type="button"
-                  className={`btn-dark ${scroller.mode === "smooth" ? "active" : ""}`}
-                  onClick={() => updateScroller({ mode: "smooth" })}
-                >
-                  Smooth Scroll
-                </button>
-              </div>
-
-              <div className="row-gap" style={{ marginBottom: 10 }}>
-                <button
-                  type="button"
-                  className={`btn-dark ${scroller.scroll_method === "wheel" ? "active" : ""}`}
-                  onClick={() => updateScroller({ scroll_method: "wheel" })}
-                >
-                  Mouse Wheel
-                </button>
-                <button
-                  type="button"
-                  className={`btn-dark ${scroller.scroll_method === "down_key" ? "active" : ""}`}
-                  onClick={() => updateScroller({ scroll_method: "down_key" })}
-                >
-                  Down Arrow Key
-                </button>
-              </div>
-
-              <div className="metric-box">
+              <div className="metric-box" style={{ marginBottom: 12 }}>
                 <div className="row-gap" style={{ justifyContent: "space-between", fontSize: 12 }}>
                   <span>{scroller.dom_synced ? "Chrome 50ms Exact DOM Sync" : "12.5Hz Screen Vision"}</span>
                   <span className="mono" style={{ color: "#ffd166" }}>
@@ -1235,56 +1347,27 @@ export function App() {
                     }}
                   />
                 </div>
-                {scroller.last_trigger_reason && (
-                  <div className="mono" style={{ fontSize: 11, color: "#6ee7b7" }}>
-                    Last trigger: {scroller.last_trigger_reason}
-                  </div>
-                )}
-              </div>
-            </section>
-
-            {/* 6. PC Telemetry & Screenshots */}
-            <section className="panel">
-              <div className="panel-head">
-                <span className="panel-title">
-                  <Activity size={16} color="#ffb703" /> Host Diagnostics &amp; Captures
-                </span>
-                <button type="button" className="btn-dark" onClick={() => sendCommand("Take screenshot")}>
-                  <Camera size={12} /> PC Shot
-                </button>
               </div>
 
-              <div className="grid-2" style={{ marginBottom: 12 }}>
+              <div className="grid-2" style={{ marginBottom: 10 }}>
                 <div className="metric-box">
-                  <div className="metric-label">
-                    <Cpu size={12} /> CPU Load
+                  <div className="metric-label"><Cpu size={12} /> CPU / RAM</div>
+                  <div className="metric-val" style={{ fontSize: 16 }}>
+                    {telemetry.cpu_percent}% · {telemetry.ram_percent}%
                   </div>
-                  <div className="metric-val">{telemetry.cpu_percent}%</div>
                 </div>
                 <div className="metric-box">
-                  <div className="metric-label">
-                    <Activity size={12} /> Memory
+                  <div className="metric-label"><HardDrive size={12} /> Battery / Disk</div>
+                  <div className="metric-val" style={{ fontSize: 14 }}>
+                    {telemetry.battery_percent !== null ? `${telemetry.battery_percent}%` : "AC"} · {telemetry.disk_percent}%
                   </div>
-                  <div className="metric-val">{telemetry.ram_percent}%</div>
-                </div>
-                <div className="metric-box">
-                  <div className="metric-label">
-                    <HardDrive size={12} /> Disk
-                  </div>
-                  <div className="metric-val">{telemetry.disk_percent}%</div>
-                </div>
-                <div className="metric-box">
-                  <div className="metric-label">Active Window</div>
-                  <div className="mono" style={{ fontSize: 12, marginTop: 4, color: "#ffd166" }}>
-                    {telemetry.active_window.slice(0, 24)}
-                  </div>
+                  {telemetry.battery_time_str && (
+                    <div className="mono" style={{ fontSize: 10.5, color: "#6ee7b7" }}>{telemetry.battery_time_str}</div>
+                  )}
                 </div>
               </div>
 
-              <div style={{ fontSize: 12, color: "#94a3b8" }}>PC &amp; Phone Screenshots:</div>
-              {screenshots.length === 0 ? (
-                <div style={{ fontSize: 12, color: "#64748b", marginTop: 6 }}>No captures yet.</div>
-              ) : (
+              {screenshots.length > 0 && (
                 <div className="shot-grid">
                   {screenshots.map((file) => (
                     <a key={file} href={`/api/screenshots/${file}`} target="_blank" rel="noreferrer">
@@ -1297,6 +1380,19 @@ export function App() {
           </main>
         )}
       </div>
+
+      {viewport3DModel && (
+        <Viewport3DModal
+          modelName={viewport3DModel}
+          onClose={() => setViewport3DModel(null)}
+        />
+      )}
+
+      <PowerSpotlight
+        open={spotlightOpen}
+        onClose={() => setSpotlightOpen(false)}
+        onExecute={(cmd) => sendCommand(cmd)}
+      />
 
       {/* ==================== SETTINGS MODAL ==================== */}
       {settingsOpen && (
@@ -1442,15 +1538,46 @@ export function App() {
                 )}
               </div>
 
-              {/* Chrome Extension & Boot Splash */}
+              {/* Auto-Scroller & Chrome Extension */}
               <div className="metric-box">
                 <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 6 }}>
-                  System &amp; Exact Auto-Scroll Extension
+                  Auto-Scroller, Shortcuts &amp; Chrome Extension
+                </div>
+                <div className="row-gap" style={{ marginBottom: 8 }}>
+                  <button
+                    type="button"
+                    className={`btn-dark ${scroller.mode === "smart_shorts" ? "active" : ""}`}
+                    onClick={() => updateScroller({ mode: "smart_shorts" })}
+                  >
+                    Exact End-of-Short
+                  </button>
+                  <button
+                    type="button"
+                    className={`btn-dark ${scroller.mode === "shorts" ? "active" : ""}`}
+                    onClick={() => updateScroller({ mode: "shorts" })}
+                  >
+                    Fixed Timer
+                  </button>
+                  <button
+                    type="button"
+                    className={`btn-dark ${scroller.scroll_method === "wheel" ? "active" : ""}`}
+                    onClick={() => updateScroller({ scroll_method: "wheel" })}
+                  >
+                    Wheel
+                  </button>
+                  <button
+                    type="button"
+                    className={`btn-dark ${scroller.scroll_method === "down_key" ? "active" : ""}`}
+                    onClick={() => updateScroller({ scroll_method: "down_key" })}
+                  >
+                    Down Key
+                  </button>
                 </div>
                 <div style={{ fontSize: 12, color: "#94a3b8", marginBottom: 10 }}>
-                  Load <code className="mono" style={{ color: "#ffd166" }}>jarvis-offline-ai\extension</code> in{" "}
-                  <code className="mono" style={{ color: "#ffd166" }}>chrome://extensions</code> for 50ms frame-exact Shorts/Reels sync.
-                  Enable <b>USB Debugging</b> or <b>Wireless Debugging</b> on Android to control your phone hands-free.
+                  Shortcuts: <code className="mono" style={{ color: "#ffd166" }}>Ctrl+Space</code> Power Spotlight ·{" "}
+                  <code className="mono" style={{ color: "#fda4af" }}>Ctrl+Alt+Esc</code> Panic Stop · Load{" "}
+                  <code className="mono" style={{ color: "#ffd166" }}>jarvis-offline-ai\extension</code> in{" "}
+                  <code className="mono" style={{ color: "#ffd166" }}>chrome://extensions</code>.
                 </div>
                 <button
                   type="button"

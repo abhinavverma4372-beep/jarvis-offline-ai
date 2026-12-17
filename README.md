@@ -5,8 +5,15 @@ An offline, voice-controlled **J.A.R.V.I.S. V6.5** desktop and Android phone aut
 ## Key Capabilities (100% Offline)
 
 - **J.A.R.V.I.S. V6.5 Visual HUD (`frontend/`)**:
-  - **Holographic Boot Splash**: Cyan cognitive OS initialization screen transitioning into a pure-black 3D Golden Particle Sphere that pulses dynamically when J.A.R.V.I.S. listens or speaks (`"Welcome back."`).
-  - **Clean Top Nav (`Home` · `Chat` · `Dashboard` + `⚙ Settings`)**: Minimal golden orb view with live voice subtitles on `Home`, command stream on `Chat`, and full Phone + Auto-Scroller + Telemetry controls on `Dashboard`.
+  - **Holographic Boot Splash & Dynamic Island**: Cyan cognitive OS initialization screen fading into the 3D Golden Particle Sphere (`"Welcome back, sir."`), plus a floating Dynamic Island bar with a `PANIC STOP` emergency kill switch (`Ctrl+Alt+Esc`) and `Ctrl+Space` Power Spotlight overlay.
+  - **Exact 3-Tab Interface (`Home` · `Chat` · `Dashboard` + `⚙ Settings`)**: Fullscreen golden orb on `Home`, animated cyan neural constellation + right-docked orb + inline artifact cards on `Chat`, and full control modules on `Dashboard`.
+  - **JARVIS 3D Viewport Canvas**: Interactive 3D holographic viewer (`"Generate 3D model of Iron Man Mark 85"`) with wireframe/hologram mode, grid, drag-to-rotate & scroll-to-zoom.
+- **Offline Content & Code Generators (`backend/content_generator.py`)**:
+  - **PDF & PowerPoint Decks**: `"Generate PDF on World War"` and `"Generate PPT on Artificial Intelligence"` produce formatted `.pdf` & `.pptx` files 100% offline.
+  - **Code Builder & Holographic Image Gen**: `"Make a Java calculator and open in VS Code"` and `"Generate an image of Iron Man"`.
+- **Workspaces + Undo, Maps, Search, YouTube Stats & Power**:
+  - **Multi-App Workspaces + `"Undo"`**: `"Open test workspace"` launches bundled apps/URLs; `"Undo"` reverses workspace launches, file moves, ring light, scroller, or pending shutdowns.
+  - **Maps, Amazon, Books & Music**: `"Route from Goa to Mumbai"`, `"Find laptop stand on Amazon"`, `"Search book of Python for beginners"`, `"Play music"`, `"Check my YouTube stats"`, `"Full brightness"`, `"Lock laptop"`, and cancellable `"Shut down my PC"`.
 - **100% Offline Cognitive Brain & Persistent Memory (`backend/offline_brain.py`, `backend/memory_store.py`)**:
   - **SQLite Vector-Style Memory (`jarvis_memory.db` & `personalization.json`)**: Stores long-term facts, preferences, and conversation turns across restarts (`"Remember that ..."`, `"What do you remember about ..."`), ranked locally via TF-IDF cosine similarity.
   - **Offline Reminders & Alarms (`reminders.db`)**: Parses natural reminders (`"Remind me in 10 minutes to stretch"`, `"Remind me at 9 PM to call mom"`) and triggers SAPI5 voice alerts + Dynamic Island notifications automatically.

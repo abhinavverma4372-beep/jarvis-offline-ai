@@ -1,4 +1,4 @@
-"""J.A.R.V.I.S. V6.5 Offline Intent Router, Memory, Reminders, Phone & Cognitive Brain."""
+"""J.A.R.V.I.S. V6.5 Offline Intent Router, Memory, Reminders, Generators, Phone & Cognitive Brain."""
 
 import datetime
 import os
@@ -6,7 +6,7 @@ import re
 import subprocess
 from typing import Any, Optional
 
-from . import automator
+from . import automator, content_generator
 from .clap_detector import ClapWakeDetector
 from .memory_store import MemoryStore, ReminderStore, parse_reminder_phrase
 from .offline_brain import OfflineBrain
@@ -37,12 +37,70 @@ class JarvisBrain:
         self.ring_light = ring_light or RingLightOverlay()
         self.clap = clap
         self.offline_brain = OfflineBrain(self.memory)
+        self.undo_stack: list[dict[str, Any]] = []
 
-    def _finish(self, user_text: str, intent: str, reply: str, action: str, speak: bool = True) -> dict[str, Any]:
-        if speak:
+    def _finish(
+        self,
+        user_text: str,
+        intent: str,
+        reply: str,
+        action: str,
+        speak: bool = True,
+        artifact: Optional[dict[str, Any]] = None,
+        ui_command: Optional[str] = None,
+    ) -> dict[str, Any]:
+        if speak and reply:
             self.speaker.speak(reply)
         self.memory.log_turn(user_text, reply, intent)
-        return {"intent": intent, "reply": reply, "action": action}
+        out: dict[str, Any] = {"intent": intent, "reply": reply, "action": action}
+        if artifact:
+            out["artifact"] = artifact
+        if ui_command:
+            out["ui_command"] = ui_command
+        return out
+
+    def panic_stop(self) -> str:
+        """Global Kill Switch: stops speech, scroller, ring light, clap wake & pending shutdown."""
+        self.scroller.stop()
+        self.ring_light.turn_off()
+        if self.clap:
+            self.clap.stop()
+        automator.abort_power()
+        return "Emergency stop executed. All active automations halted."
+
+    def undo_last(self) -> str:
+        """Reverses the most recent reversible command (workspace, file organization, ring light, scroller, power)."""
+        if not self.undo_stack:
+            return "There is no recent action to undo."
+        item = self.undo_stack.pop()
+        kind = item.get("kind")
+        if kind == "workspace":
+            closed = 0
+            for pid in item.get("pids", []):
+                try:
+                    subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True)
+                    closed += 1
+                except Exception:
+                    pass
+            return f"Successfully reversed the last workspace command ({closed} app process(es) closed)."
+        if kind == "files":
+            restored = automator.undo_file_moves(item.get("moves", []))
+            return f"Successfully restored {restored} moved file(s) back to their original folder."
+        if kind == "ring_light":
+            if item.get("prev_active"):
+                self.ring_light.turn_on()
+            else:
+                self.ring_light.turn_off()
+            return "Restored ring light to its previous state."
+        if kind == "scroller":
+            if item.get("prev_active"):
+                self.scroller.start()
+            else:
+                self.scroller.stop()
+            return "Restored auto-scroller state."
+        if kind == "power":
+            return automator.abort_power()
+        return "Successfully reversed the last command."
 
     def handle_command(self, raw_text: str, source: str = "hud") -> dict[str, Any]:
         text = raw_text.strip()
@@ -58,6 +116,42 @@ class JarvisBrain:
             name = self.memory.personalization.get("user_name", "Sir")
             return self._finish(text, "wake", f"Yes {name}, I am listening.", "wake")
 
+        # 0. Emergency Kill Switch / Panic Stop / Undo
+        if any(p in lower for p in ("panic stop", "emergency stop", "stop everything", "kill switch")):
+            msg = self.panic_stop()
+            return self._finish(text, "panic_stop", msg, "system:panic_stop", speak=False, ui_command="panic")
+
+        if lower in ("undo", "undo last", "undo that", "reverse last command", "undo last command"):
+            msg = self.undo_last()
+            return self._finish(text, "undo", msg, "system:undo")
+
+        if any(p in lower for p in ("cancel shutdown", "abort shutdown", "stop shutdown", "cancel restart")):
+            return self._finish(text, "abort_power", automator.abort_power(), "power:abort")
+
+        # 0.5 UI Tab Voice Navigation & 3D Viewport Canvas
+        if lower in ("open chat", "go to chat", "show chat", "chat tab"):
+            return self._finish(text, "nav_chat", "Opening Chat.", "nav:chat", ui_command="nav:chat")
+        if lower in ("open dashboard", "go to dashboard", "show dashboard", "dashboard tab"):
+            return self._finish(text, "nav_dashboard", "Opening Dashboard.", "nav:dashboard", ui_command="nav:dashboard")
+        if lower in ("open settings", "show settings"):
+            return self._finish(text, "nav_settings", "Opening Settings.", "nav:settings", ui_command="nav:settings")
+        if lower in ("go home", "open home", "show sphere"):
+            return self._finish(text, "nav_home", "Returning to Home core.", "nav:home", ui_command="nav:home")
+
+        if any(k in lower for k in ("3d model", "3d viewport", "hologram", "mark 85", "mark85", "iron man 3d")):
+            model_name = "Iron Man Mark 85"
+            if "reactor" in lower or "arc" in lower:
+                model_name = "Arc Reactor Mk VII"
+            elif "helmet" in lower:
+                model_name = "Iron Man Helmet"
+            return self._finish(
+                text,
+                "open_3d_viewport",
+                f"Sir, I found the holographic model for {model_name} in our database. Projecting it now.",
+                f"viewport3d:{model_name}",
+                ui_command=f"viewport3d:{model_name}",
+            )
+
         # 1. Universal Auto-Scroller controls
         if any(
             p in lower
@@ -70,6 +164,7 @@ class JarvisBrain:
                 "scroll shorts for me",
             )
         ):
+            prev_active = self.scroller.state()["active"]
             m = re.search(r"every\s+(\d+)\s*s", lower)
             if "smooth" in lower or "read" in lower:
                 mode = "smooth"
@@ -84,10 +179,13 @@ class JarvisBrain:
                 interval = None
                 reply = "Universal scroller is now active. I will scroll automatically as soon as each Short ends."
             self.scroller.start(mode=mode, interval_sec=interval)
+            self.undo_stack.append({"kind": "scroller", "prev_active": prev_active})
             return self._finish(text, "scroller_start", reply, f"scroller:{mode}")
 
         if any(p in lower for p in ("stop scroll", "deactivate auto", "pause scroll", "disable scroll", "stop auto")):
+            prev_active = self.scroller.state()["active"]
             self.scroller.stop()
+            self.undo_stack.append({"kind": "scroller", "prev_active": prev_active})
             return self._finish(text, "scroller_stop", "Universal scroller deactivated.", "scroller:stop")
 
         if any(p in lower for p in ("next short", "next reel", "scroll down", "next video")) and "phone" not in lower:
@@ -120,7 +218,13 @@ class JarvisBrain:
             self.scroller.start(mode="smart_shorts")
             return self._finish(text, "scroller_shorts", "Smart end-of-short vision mode is now active.", "scroller:smart_shorts")
 
-        # 2. Persistent Memory & Personalization
+        # 2. Persistent Memory & Personalization (including Hinglish friend recall)
+        if any(p in lower for p in ("mere dost ka naam", "my friend's name", "who is my friend")):
+            hits = self.memory.search_memories("friend dost", top_k=2)
+            if hits:
+                return self._finish(text, "memory_recall", f"From local memory: {hits[0]['content']}", f"memory:recall:{hits[0]['id']}")
+            return self._finish(text, "memory_recall", "I don't have your friend's name saved yet. Say 'Remember my friend's name is ...'", "memory:miss")
+
         m_name = re.match(r"^(?:my name is|call me)\s+(.+)$", lower)
         if m_name:
             user_name = m_name.group(1).strip().title()
@@ -148,7 +252,7 @@ class JarvisBrain:
             summary = "; ".join(m["content"] for m in mems[:4])
             return self._finish(text, "memory_list", f"Recent stored memories: {summary}", "memory:list")
 
-        # 3. Reminders & Alarms (reminders.db)
+        # 3. Reminders & Alarms (English + Hinglish "4 second ke baad alarm lagao")
         if any(p in lower for p in ("list reminders", "show reminders", "my reminders", "upcoming reminders")):
             rems = self.reminders.list_reminders()
             if not rems:
@@ -162,7 +266,7 @@ class JarvisBrain:
             ok = self.reminders.delete_reminder(rid)
             return self._finish(text, "reminder_delete", f"Reminder {rid} cancelled." if ok else f"Reminder {rid} not found.", f"reminder:delete:{rid}")
 
-        if any(k in lower for k in ("remind me", "set reminder", "set a reminder", "set alarm", "set an alarm")):
+        if any(k in lower for k in ("remind me", "set reminder", "set a reminder", "set alarm", "set an alarm", "alarm lagao", "alarm")):
             parsed = parse_reminder_phrase(text)
             if parsed:
                 task, due_ts = parsed
@@ -170,15 +274,48 @@ class JarvisBrain:
                 return self._finish(
                     text,
                     "reminder_add",
-                    f"Reminder scheduled: '{item['text']}' for {item['due_display']}.",
+                    f"Alarm set. I will remind you for '{item['text']}' at {item['due_display']}.",
                     f"reminder:add:{item['id']}",
                 )
             return self._finish(text, "reminder_parse_error", "Please specify a time, like 'Remind me in 10 minutes to take a break'.", "reminder:invalid")
 
-        # 4. Ring Light & Clap Sensor Controls
-        if "ring light" in lower:
+        # 4. Offline Document, Presentation, Code & Image Generators (Shorts #8, #11, #13, #18)
+        if "pdf" in lower and any(k in lower for k in ("generate", "create", "make", "banao", "karo")):
+            topic = re.sub(r"\b(?:generate|create|make|a|an|ek|pdf|on|about|ke|upar|pe|karo|banao|jarvis)\b", " ", lower)
+            topic = re.sub(r"\s+", " ", topic).strip() or "JARVIS Briefing"
+            ollama_model = self.offline_brain.status().get("active_model")
+            fname, _ = content_generator.generate_pdf(topic, ollama_model=ollama_model)
+            art = {"type": "pdf", "name": fname, "url": f"/api/generated/pdfs/{fname}"}
+            return self._finish(text, "generate_pdf", f"Generated PDF report on {topic.title()} ({fname}).", f"gen:pdf:{fname}", artifact=art)
+
+        if any(k in lower for k in ("ppt", "powerpoint", "presentation", "slides")) and any(w in lower for w in ("generate", "create", "make", "build")):
+            topic = re.sub(r"\b(?:generate|create|make|build|a|an|ppt|powerpoint|presentation|slides|on|about|the|topic|of)\b", " ", lower)
+            topic = re.sub(r"\s+", " ", topic).strip() or "Artificial Intelligence"
+            ollama_model = self.offline_brain.status().get("active_model")
+            fname, _ = content_generator.generate_pptx(topic, ollama_model=ollama_model)
+            art = {"type": "pptx", "name": fname, "url": f"/api/generated/ppts/{fname}"}
+            return self._finish(text, "generate_pptx", f"Presentation on {topic.title()} generated successfully ({fname}).", f"gen:pptx:{fname}", artifact=art)
+
+        if any(k in lower for k in ("generate image", "generate an image", "generate the image", "create image", "draw ")) and "3d" not in lower:
+            topic = re.sub(r"^(?:generate|create|make|draw)\s+(?:an?\s+|the\s+)?image\s+(?:of\s+)?", "", lower).strip() or "Iron Man"
+            fname, _ = content_generator.generate_image(topic)
+            art = {"type": "image", "name": fname, "url": f"/api/generated/images/{fname}"}
+            return self._finish(text, "generate_image", f"Consider it done. Generated visual for {topic}.", f"gen:image:{fname}", artifact=art)
+
+        if any(k in lower for k in ("calculator", "code", "script", "program", "html")) and any(w in lower for w in ("make", "build", "create", "write", "banao", "generate")):
+            open_vs = "vs code" in lower or "vscode" in lower or "open" in lower or "kholo" in lower
+            ollama_model = self.offline_brain.status().get("active_model")
+            fname, _ = content_generator.generate_code_project(text, ollama_model=ollama_model, open_in_vscode=open_vs)
+            art = {"type": "code", "name": fname, "url": f"/api/generated/code/{fname}"}
+            msg = f"Created {fname} and opened it in VS Code." if open_vs else f"Created {fname} in generated/code/."
+            return self._finish(text, "generate_code", msg, f"gen:code:{fname}", artifact=art)
+
+        # 5. Ring Light & Clap Sensor Controls
+        if "ring light" in lower or ("lights" in lower and any(w in lower for w in ("turn on", "turn off"))):
+            prev_active = self.ring_light.status()["active"]
             if any(w in lower for w in ("off", "stop", "disable", "close")):
                 self.ring_light.turn_off()
+                self.undo_stack.append({"kind": "ring_light", "prev_active": prev_active})
                 return self._finish(text, "ring_light_off", "Ring light deactivated.", "ring_light:off")
             if "brighter" in lower or "up" in lower:
                 st = self.ring_light.adjust(delta=0.15)
@@ -188,7 +325,8 @@ class JarvisBrain:
                 return self._finish(text, "ring_light_adjust", f"Ring light brightness at {int(st['brightness']*100)} percent.", "ring_light:dimmer")
             tone = next((t for t in ("warm", "cool", "cyber", "daylight") if t in lower), None)
             self.ring_light.turn_on(tone=tone)
-            return self._finish(text, "ring_light_on", "Studio ring light activated.", f"ring_light:on:{tone or 'daylight'}")
+            self.undo_stack.append({"kind": "ring_light", "prev_active": prev_active})
+            return self._finish(text, "ring_light_on", "Turning on the lights, sir.", f"ring_light:on:{tone or 'daylight'}")
 
         if "clap wake" in lower or "clap sensor" in lower or "clap detection" in lower:
             if self.clap is None:
@@ -201,14 +339,22 @@ class JarvisBrain:
             self.memory.update_personalization({"clap_wake": True})
             return self._finish(text, "clap_on", f"Clap wake sensor status: {st}. Double-clap anytime to wake.", f"clap:{st}")
 
-        # 5. Android Phone Control via ADB (including WhatsApp & SMS)
+        # 6. Android Phone Control via ADB (WhatsApp, SMS, Unlock, Apps, Calls)
         m_wa = re.match(
+            r"^(?:send\s+)?(?:whatsapp(?:\s+message)?\s+(?:to\s+)?|(.+?)\s+on\s+whatsapp)(.+)$",
+            lower,
+        )
+        m_wa_hi = re.match(r"^send\s+(.+?)\s+to\s+(?:my\s+)?(.+?)\s+on\s+whatsapp$", lower)
+        if m_wa_hi:
+            reply = self.phone.send_whatsapp(m_wa_hi.group(2), m_wa_hi.group(1))
+            return self._finish(text, "phone_whatsapp", reply, f"phone:whatsapp:{m_wa_hi.group(2).strip()}")
+        m_wa_std = re.match(
             r"^(?:send\s+)?whatsapp\s+(?:message\s+)?(?:to\s+)?(.+?)\s+(?:saying|that|message|:)\s+(.+)$",
             lower,
         )
-        if m_wa:
-            reply = self.phone.send_whatsapp(m_wa.group(1), m_wa.group(2))
-            return self._finish(text, "phone_whatsapp", reply, f"phone:whatsapp:{m_wa.group(1).strip()}")
+        if m_wa_std:
+            reply = self.phone.send_whatsapp(m_wa_std.group(1), m_wa_std.group(2))
+            return self._finish(text, "phone_whatsapp", reply, f"phone:whatsapp:{m_wa_std.group(1).strip()}")
 
         m_sms = re.match(
             r"^(?:send\s+)?(?:sms|text(?:\s+message)?)\s+(?:to\s+)?(.+?)\s+(?:saying|that|:)\s+(.+)$",
@@ -219,12 +365,10 @@ class JarvisBrain:
             return self._finish(text, "phone_sms", reply, f"phone:sms:{m_sms.group(1).strip()}")
 
         if re.search(r"\bunlock\b.*\b(phone|mobile|device)\b", lower) or lower in ("unlock", "unlock phone", "unlock my phone"):
-            reply = self.phone.unlock()
-            return self._finish(text, "phone_unlock", reply, "phone:unlock")
+            return self._finish(text, "phone_unlock", self.phone.unlock(), "phone:unlock")
 
         if re.search(r"\block\b.*\b(phone|mobile|device)\b", lower) or lower in ("lock phone", "lock my phone"):
-            reply = self.phone.lock()
-            return self._finish(text, "phone_lock", reply, "phone:lock")
+            return self._finish(text, "phone_lock", self.phone.lock(), "phone:lock")
 
         m_phone_open = re.match(
             r"^(?:open|launch|start)\s+(.+?)\s+(?:in|on)\s+(?:my\s+|the\s+)?(?:phone|mobile|android|device)$",
@@ -232,14 +376,26 @@ class JarvisBrain:
         )
         if m_phone_open or any(k in lower for k in ("jiohotstar", "jio hotstar", "geo word star", "geo hotstar", "hotstar")):
             target = m_phone_open.group(1).strip() if m_phone_open else re.sub(r"^(?:open|launch|start)\s+", "", lower)
-            reply = self.phone.open_app(target)
-            return self._finish(text, "phone_open_app", reply, f"phone:open:{target}")
+            return self._finish(text, "phone_open_app", self.phone.open_app(target), f"phone:open:{target}")
+
+        if "mere dost ko call karo" in lower or "call my friend" in lower:
+            hits = self.memory.search_memories("friend dost", top_k=1)
+            target = "friend"
+            if hits:
+                content = hits[0]["content"]
+                m_fn = (
+                    re.search(r"(?:naam|name)\s+(?:is\s+)?([a-zA-Z]+)", content, re.I)
+                    or re.search(r"\bis\s+([a-zA-Z]+)", content, re.I)
+                    or re.search(r"\b([a-zA-Z]+)\s+hai\b", content, re.I)
+                )
+                if m_fn:
+                    target = m_fn.group(1)
+            return self._finish(text, "phone_call", self.phone.call_contact(target), f"phone:call:{target}")
 
         m_call = re.match(r"^(?:call|dial|ring)\s+(.+)$", lower)
         if m_call:
             target = m_call.group(1).strip()
-            reply = self.phone.call_contact(target)
-            return self._finish(text, "phone_call", reply, f"phone:call:{target}")
+            return self._finish(text, "phone_call", self.phone.call_contact(target), f"phone:call:{target}")
 
         if any(p in lower for p in ("answer call", "pick up call", "accept call")):
             return self._finish(text, "phone_answer", self.phone.key_action("answer_call"), "phone:answer_call")
@@ -277,7 +433,59 @@ class JarvisBrain:
         if "phone volume down" in lower:
             return self._finish(text, "phone_vol_down", self.phone.key_action("volume_down"), "phone:volume_down")
 
-        # 6. Window Tiling, Brightness, File Organizer & Workspaces
+        # 7. Maps Route, Amazon/Books/Google/YouTube Search, Play Music, YouTube Stats
+        m_route_from = re.search(r"(?:route|directions?|navigate)\s+from\s+(.+?)\s+to\s+(.+)$", lower)
+        if m_route_from:
+            return self._finish(text, "maps_route", automator.open_route(m_route_from.group(2), m_route_from.group(1)), "maps:route")
+        m_route_to = re.search(r"(?:route|directions?|navigate|open\s+maps?)\s+(?:to|for)\s+(.+)$", lower)
+        if m_route_to:
+            return self._finish(text, "maps_route", automator.open_route(m_route_to.group(1)), "maps:route")
+
+        if "amazon" in lower and any(w in lower for w in ("find", "search", "buy", "look for")):
+            q = re.sub(r"\b(?:find|me|a|good|search|buy|look|for|on|in|amazon)\b", " ", lower)
+            q = re.sub(r"\s+", " ", q).strip()
+            return self._finish(text, "search_amazon", automator.web_search(q, engine="amazon"), f"search:amazon:{q}")
+
+        if "book" in lower and any(w in lower for w in ("find", "search", "google")):
+            q = re.sub(r"\b(?:find|search|in|on|google|book|books|of|for)\b", " ", lower)
+            q = re.sub(r"\s+", " ", q).strip() or "python for beginners"
+            return self._finish(text, "search_books", automator.web_search(q, engine="books"), f"search:books:{q}")
+
+        if "youtube stats" in lower or ("youtube" in lower and any(w in lower for w in ("subscribers", "views", "stats", "channel"))):
+            m_h = re.search(r"@[\w-]+", text)
+            handle = m_h.group(0) if m_h else str(self.memory.personalization.get("youtube_handle", "@jarvis_ai_spark"))
+            res = automator.fetch_youtube_stats(handle)
+            if res["ok"]:
+                reply = f"Your YouTube channel {res['channel']} has {res['subscribers']} across {res['videos']}."
+            else:
+                reply = f"Could not reach YouTube right now for {handle} (offline)."
+            return self._finish(text, "youtube_stats", reply, f"youtube:stats:{handle}")
+
+        m_yt_search = re.match(r"^(?:search\s+youtube\s+for|youtube\s+search)\s+(.+)$", lower)
+        if m_yt_search:
+            return self._finish(text, "search_youtube", automator.web_search(m_yt_search.group(1), engine="youtube"), "search:youtube")
+
+        m_g_search = re.match(r"^(?:search\s+(?:on\s+)?google(?:\s+for)?|google)\s+(.+)$", lower)
+        if m_g_search:
+            return self._finish(text, "search_google", automator.web_search(m_g_search.group(1), engine="google"), "search:google")
+
+        if lower.startswith("play ") and "pause" not in lower:
+            song = lower[5:].strip()
+            song = "" if song in ("music", "some music", "song", "songs") else song
+            return self._finish(text, "play_music", automator.play_music(song), f"media:play:{song or 'music'}")
+
+        # 8. Window Tiling, Brightness, File Organizer, Workspaces & PC Power
+        if any(p in lower for p in ("lock laptop", "lock my laptop", "lock pc", "lock my pc", "lock computer", "lock screen")):
+            return self._finish(text, "pc_lock", automator.lock_workstation(), "power:lock")
+
+        if any(p in lower for p in ("shut down", "shutdown my pc", "shutdown pc", "shutdown laptop", "power off")):
+            self.undo_stack.append({"kind": "power"})
+            return self._finish(text, "pc_shutdown", automator.schedule_power("shutdown", 15), "power:shutdown")
+
+        if any(p in lower for p in ("restart my pc", "reboot my pc", "restart laptop")):
+            self.undo_stack.append({"kind": "power"})
+            return self._finish(text, "pc_restart", automator.schedule_power("restart", 15), "power:restart")
+
         if any(p in lower for p in ("snap window left", "tile window left", "split left", "window left")):
             return self._finish(text, "window_tile", automator.tile_window("left"), "window:left")
 
@@ -287,7 +495,7 @@ class JarvisBrain:
         if any(p in lower for p in ("maximize window", "full screen window")):
             return self._finish(text, "window_tile", automator.tile_window("maximize"), "window:maximize")
 
-        if any(p in lower for p in ("switch window", "next window", "alt tab")):
+        if any(p in lower for p in ("switch window", "switch app", "next window", "alt tab")):
             return self._finish(text, "window_tile", automator.tile_window("switch"), "window:switch")
 
         if any(p in lower for p in ("next desktop", "virtual desktop right")):
@@ -296,6 +504,10 @@ class JarvisBrain:
         if any(p in lower for p in ("previous desktop", "virtual desktop left")):
             return self._finish(text, "window_tile", automator.tile_window("desktop_left"), "window:desktop_left")
 
+        if any(p in lower for p in ("full brightness", "max brightness", "maximum brightness", "100% brightness")):
+            return self._finish(text, "brightness", automator.set_brightness(level=100), "display:brightness:100")
+        if any(p in lower for p in ("low brightness", "min brightness", "minimum brightness")):
+            return self._finish(text, "brightness", automator.set_brightness(level=15), "display:brightness:15")
         m_bright = re.search(r"(?:set\s+)?brightness\s+(?:to\s+)?(\d{1,3})", lower)
         if m_bright:
             return self._finish(text, "brightness", automator.set_brightness(level=int(m_bright.group(1))), "display:brightness")
@@ -304,36 +516,40 @@ class JarvisBrain:
         if "brightness down" in lower or "decrease brightness" in lower:
             return self._finish(text, "brightness", automator.set_brightness(delta=-15), "display:brightness_down")
 
-        if "organize downloads" in lower or "clean downloads" in lower:
-            return self._finish(text, "organize_files", automator.organize_folder("downloads"), "files:organize_downloads")
+        if any(p in lower for p in ("organize downloads", "clean downloads", "organize this folder", "organize folder")):
+            msg, moves = automator.organize_folder_with_undo("downloads")
+            if moves:
+                self.undo_stack.append({"kind": "files", "moves": moves})
+            return self._finish(text, "organize_files", msg, "files:organize_downloads")
         if "organize desktop" in lower:
-            return self._finish(text, "organize_files", automator.organize_folder("desktop"), "files:organize_desktop")
+            msg, moves = automator.organize_folder_with_undo("desktop")
+            if moves:
+                self.undo_stack.append({"kind": "files", "moves": moves})
+            return self._finish(text, "organize_files", msg, "files:organize_desktop")
 
         m_find = re.match(r"^find\s+file\s+(.+)$", lower)
         if m_find:
             return self._finish(text, "find_file", automator.find_files(m_find.group(1)), "files:search")
 
-        m_ws = re.match(r"^(?:open|launch)\s+(?:my\s+)?(.+?)\s+workspace$", lower)
+        m_ws = re.match(r"^(?:open|launch|load)\s+(?:my\s+)?(.+?)\s+workspace$", lower)
         if m_ws:
-            ws = self.memory.get_workspace(m_ws.group(1))
+            ws_name = m_ws.group(1).strip()
+            ws = self.memory.get_workspace(ws_name)
             if ws:
-                try:
-                    subprocess.Popen([ws.get("app", "code"), ws["path"]], shell=True)
-                    reply = f"Opening workspace '{m_ws.group(1)}' at {ws['path']}."
-                except Exception as exc:
-                    reply = f"Could not open workspace: {exc}"
+                msg, pids = automator.open_workspace_bundle(ws)
+                self.undo_stack.append({"kind": "workspace", "pids": pids, "name": ws_name})
+                reply = f"Loading workspace '{ws_name}'. {msg}"
             else:
-                reply = f"Workspace '{m_ws.group(1)}' not found in my_workspaces.json."
-            return self._finish(text, "open_workspace", reply, f"workspace:{m_ws.group(1)}")
+                reply = f"Workspace '{ws_name}' not found in my_workspaces.json."
+            return self._finish(text, "open_workspace", reply, f"workspace:{ws_name}")
 
-        # 7. Desktop App & URL launching
+        # 9. Desktop App & URL launching
         m_open = re.match(r"^(?:open|launch|start)\s+(.+)$", lower)
         if m_open:
             target = m_open.group(1).strip()
-            reply = automator.open_target(target)
-            return self._finish(text, "open_app", reply, f"open:{target}")
+            return self._finish(text, "open_app", automator.open_target(target), f"open:{target}")
 
-        # 8. Media & System controls
+        # 10. Media & System controls
         if "volume up" in lower or "increase volume" in lower:
             return self._finish(text, "volume_up", automator.media_action("volume_up"), "media:volume_up")
 
@@ -362,11 +578,18 @@ class JarvisBrain:
             reply = f"Clipboard contains: {clip[:160]}" if clip else "Your clipboard is currently empty."
             return self._finish(text, "clipboard", reply, "clipboard:read")
 
-        # 9. System diagnostics & time
+        # 11. System diagnostics & time
         if any(p in lower for p in ("system status", "diagnostics", "cpu", "ram", "battery")):
             t = automator.get_telemetry()
-            bat_str = f"Battery is at {int(t['battery_percent'])} percent." if t["battery_percent"] is not None else "Running on AC power."
-            reply = f"All systems nominal. CPU load is {t['cpu_percent']} percent, memory usage is {t['ram_percent']} percent. {bat_str}"
+            if t["battery_percent"] is not None:
+                rem = f" You have about {t['battery_time_str']} remaining." if t.get("battery_time_str") else ""
+                bat_str = f"Battery is at {int(t['battery_percent'])} percent.{rem}"
+            else:
+                bat_str = "Running on AC power."
+            if "battery" in lower and "cpu" not in lower and "system" not in lower:
+                reply = f"Sir, the {bat_str[0].lower()}{bat_str[1:]}"
+            else:
+                reply = f"All systems nominal. CPU load is {t['cpu_percent']} percent, memory usage is {t['ram_percent']} percent. {bat_str}"
             return self._finish(text, "system_status", reply, "telemetry:status")
 
         if "time" in lower or "date" in lower:
@@ -376,11 +599,11 @@ class JarvisBrain:
 
         if "help" in lower or "what can you do" in lower:
             reply = (
-                "I run 100% offline with persistent memory, reminders, Android phone ADB control, "
-                "ring light, window tiling, clap wake, and exact-timing Shorts auto-scroll."
+                "I run 100% offline: Phone control, Shorts Auto-Scroll, PDF & PowerPoint generators, "
+                "3D Hologram Viewport, Ring Light, Reminders, Vector Memory, Maps, VS Code generator, and Undo."
             )
             return self._finish(text, "help", reply, "help")
 
-        # 10. True 100% Offline Cognitive Brain (Vector Memory + Math/Units/Tools + Local Ollama)
+        # 12. True 100% Offline Cognitive Brain (Vector Memory + Math/Units/Tools + Local Ollama)
         res = self.offline_brain.think(text)
         return self._finish(text, res["intent"], res["reply"], res["action"])

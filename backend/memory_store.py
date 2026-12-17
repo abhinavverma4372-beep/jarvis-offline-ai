@@ -57,10 +57,15 @@ class MemoryStore:
                 "clap_wake": False,
             },
         )
-        self.workspaces: dict[str, dict[str, str]] = self._load_json(
+        self.workspaces: dict[str, dict[str, Any]] = self._load_json(
             self.workspaces_path,
             {
                 "jarvis": {"path": BASE_DIR, "app": "code"},
+                "test": {
+                    "apps": ["notepad.exe", "calc.exe"],
+                    "urls": ["https://github.com/abhinavverma4372-beep/jarvis-offline-ai"],
+                    "paths": [BASE_DIR],
+                },
             },
         )
 
@@ -236,7 +241,7 @@ class MemoryStore:
             self._save_json(self.workspaces_path, self.workspaces)
         return entry
 
-    def get_workspace(self, name: str) -> Optional[dict[str, str]]:
+    def get_workspace(self, name: str) -> Optional[dict[str, Any]]:
         key = name.strip().lower()
         with self._lock:
             if key in self.workspaces:
@@ -248,10 +253,24 @@ class MemoryStore:
 
 
 def parse_reminder_phrase(raw_text: str, now_ts: Optional[float] = None) -> Optional[tuple[str, float]]:
-    """Parse natural reminder commands into (task_text, due_timestamp)."""
+    """Parse English & Hinglish reminder/alarm commands into (task_text, due_timestamp)."""
     now = now_ts if now_ts is not None else time.time()
     text = raw_text.strip()
     low = text.lower()
+
+    # Pattern 0: Hinglish "X second/minute ke baad alarm lagao"
+    m_hi = re.search(
+        r"\b(\d+(?:\.\d+)?)\s*(sec|secs|second|seconds|min|mins|minute|minutes|hr|hrs|hour|hours)\s*(?:ke\s*)?(?:baad|bad|after)\b",
+        low,
+    )
+    if m_hi:
+        val = float(m_hi.group(1))
+        unit = m_hi.group(2)
+        mult = 1.0 if unit.startswith("sec") else (60.0 if unit.startswith("min") else 3600.0)
+        due_ts = now + val * mult
+        task = re.sub(r"\b\d+(?:\.\d+)?\s*(?:sec|secs|second|seconds|min|mins|minute|minutes|hr|hrs|hour|hours)\s*(?:ke\s*)?(?:baad|bad|after)\b", "", text, flags=re.IGNORECASE)
+        task = re.sub(r"\b(?:ka|ki|ke|alarm|reminder|lagao|laga\s+do|set\s+karo)\b", "", task, flags=re.IGNORECASE).strip(" .,-")
+        return (task or "Scheduled alarm"), due_ts
 
     # Pattern 1: "in X seconds/minutes/hours"
     m_rel = re.search(
@@ -408,4 +427,4 @@ class ReminderStore:
                 self.check_due()
             except Exception:
                 pass
-            time.sleep(1.0)
+            time.sleep(0.25)

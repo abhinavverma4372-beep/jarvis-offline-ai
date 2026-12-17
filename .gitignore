@@ -3,6 +3,7 @@ __pycache__/
 node_modules/
 frontend/dist/
 screenshots/
+generated/
 .env
 *.log
 *.db

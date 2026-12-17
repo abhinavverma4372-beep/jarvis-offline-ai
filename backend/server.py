@@ -24,6 +24,7 @@ from .voice_listener import OfflineVoiceListener
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FRONTEND_DIST = os.path.join(BASE_DIR, "frontend", "dist")
 SCREENSHOT_DIR = os.path.join(BASE_DIR, "screenshots")
+GENERATED_DIR = os.path.join(BASE_DIR, "generated")
 
 app = FastAPI(title="J.A.R.V.I.S. V6.5 Offline AI Server")
 app.add_middleware(
@@ -129,6 +130,7 @@ def record_and_broadcast_command(source: str, user_text: str, result: dict[str, 
         "intent": result["intent"],
         "reply": result["reply"],
         "action": result["action"],
+        "artifact": result.get("artifact"),
     }
     command_history.insert(0, entry)
     del command_history[40:]
@@ -136,6 +138,7 @@ def record_and_broadcast_command(source: str, user_text: str, result: dict[str, 
         {
             "type": "command_event",
             "entry": entry,
+            "ui_command": result.get("ui_command"),
             "scroller": scroller.state(),
             "phone": phone.status(detailed=False),
             "ring_light": ring_light.status(),
@@ -295,10 +298,44 @@ def get_state() -> dict[str, Any]:
 @app.post("/api/welcome")
 def post_welcome() -> dict[str, Any]:
     name = str(memory.personalization.get("user_name", "Sir")).strip()
-    reply = "Welcome back." if name.lower() in ("sir", "") else f"Welcome back, {name}."
+    t = automator.get_telemetry()
+    rems = reminders.list_reminders()
+    bat_part = f" Battery is at {int(t['battery_percent'])} percent." if t.get("battery_percent") is not None else ""
+    rem_part = f" You have {len(rems)} active reminder{'s' if len(rems) != 1 else ''}." if rems else ""
+    who = "Welcome back, sir." if name.lower() in ("sir", "") else f"Welcome back, {name}."
+    reply = f"{who} I've synced your tasks and system health.{bat_part}{rem_part}"
     speaker.speak(reply)
     manager.broadcast_threadsafe({"type": "subtitle", "text": "welcome back"})
     return {"ok": True, "reply": reply}
+
+
+@app.post("/api/panic")
+def post_panic() -> dict[str, Any]:
+    msg = brain.panic_stop()
+    voice.stop()
+    manager.broadcast_threadsafe(
+        {
+            "type": "panic",
+            "scroller": scroller.state(),
+            "ring_light": ring_light.status(),
+            "voice_status": voice.status,
+            "clap_status": clap.status,
+            "subtitle": "emergency stop executed",
+        }
+    )
+    return {"ok": True, "reply": msg}
+
+
+@app.post("/api/undo")
+def post_undo() -> dict[str, Any]:
+    msg = brain.undo_last()
+    speaker.speak(msg)
+    return {"ok": True, "reply": msg, "scroller": scroller.state(), "ring_light": ring_light.status()}
+
+
+@app.get("/api/youtube/stats")
+def get_youtube_stats(handle: str = "@jarvis_ai_spark") -> dict[str, Any]:
+    return automator.fetch_youtube_stats(handle)
 
 
 @app.post("/api/command")
@@ -553,6 +590,14 @@ def run_phone_action(body: PhoneActionBody) -> dict[str, Any]:
 def get_screenshot(filename: str) -> FileResponse:
     safe_name = os.path.basename(filename)
     path = os.path.join(SCREENSHOT_DIR, safe_name)
+    return FileResponse(path)
+
+
+@app.get("/api/generated/{kind}/{filename}")
+def get_generated_file(kind: str, filename: str) -> FileResponse:
+    safe_kind = kind if kind in ("pdfs", "ppts", "images", "code") else "images"
+    safe_name = os.path.basename(filename)
+    path = os.path.join(GENERATED_DIR, safe_kind, safe_name)
     return FileResponse(path)
 
 

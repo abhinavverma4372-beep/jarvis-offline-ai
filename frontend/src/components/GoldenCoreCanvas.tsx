@@ -5,6 +5,8 @@ interface GoldenCoreCanvasProps {
   listening: boolean;
   active: boolean;
   dimmed?: boolean;
+  dockedRight?: boolean;
+  showConstellation?: boolean;
 }
 
 interface Particle3D {
@@ -14,10 +16,18 @@ interface Particle3D {
   size: number;
   alpha: number;
   hue: number;
-  ring: number; // 0 = outer cloud, 1..3 = orbital tilted rings
+  ring: number;
   angle: number;
   radius: number;
   speed: number;
+}
+
+interface StarNode {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  r: number;
 }
 
 interface Vec3 {
@@ -62,19 +72,16 @@ function buildSphereWireframe(latSteps = 8, lonSteps = 14): { verts: Vec3[]; edg
 }
 
 function rotatePoint(p: Vec3, rx: number, ry: number, rz: number): Vec3 {
-  // Rotate around Y
   const cy = Math.cos(ry);
   const sy = Math.sin(ry);
   const x1 = p.x * cy + p.z * sy;
   const z1 = -p.x * sy + p.z * cy;
 
-  // Rotate around X
   const cx = Math.cos(rx);
   const sx = Math.sin(rx);
   const y2 = p.y * cx - z1 * sx;
   const z2 = p.y * sx + z1 * cx;
 
-  // Rotate around Z
   const cz = Math.cos(rz);
   const sz = Math.sin(rz);
   return {
@@ -84,10 +91,17 @@ function rotatePoint(p: Vec3, rx: number, ry: number, rz: number): Vec3 {
   };
 }
 
-export function GoldenCoreCanvas({ speaking, listening, active, dimmed = false }: GoldenCoreCanvasProps) {
+export function GoldenCoreCanvas({
+  speaking,
+  listening,
+  active,
+  dimmed = false,
+  dockedRight = false,
+  showConstellation = false,
+}: GoldenCoreCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const stateRef = useRef({ speaking, listening, active, dimmed });
-  stateRef.current = { speaking, listening, active, dimmed };
+  const stateRef = useRef({ speaking, listening, active, dimmed, dockedRight, showConstellation });
+  stateRef.current = { speaking, listening, active, dimmed, dockedRight, showConstellation };
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -98,7 +112,6 @@ export function GoldenCoreCanvas({ speaking, listening, active, dimmed = false }
     const { verts, edges } = buildSphereWireframe(9, 16);
 
     const particles: Particle3D[] = [];
-    // Outer swirling particle cloud
     for (let i = 0; i < 620; i++) {
       const u = Math.random();
       const v = Math.random();
@@ -119,7 +132,6 @@ export function GoldenCoreCanvas({ speaking, listening, active, dimmed = false }
       });
     }
 
-    // 3 tilted glowing orbital particle ribbons matching the golden Stark core
     for (let ring = 1; ring <= 3; ring++) {
       const count = 210;
       for (let i = 0; i < count; i++) {
@@ -140,6 +152,14 @@ export function GoldenCoreCanvas({ speaking, listening, active, dimmed = false }
       }
     }
 
+    const stars: StarNode[] = Array.from({ length: 48 }, () => ({
+      x: Math.random(),
+      y: Math.random(),
+      vx: (Math.random() - 0.5) * 0.015,
+      vy: (Math.random() - 0.5) * 0.015,
+      r: 1 + Math.random() * 1.4,
+    }));
+
     const rays = Array.from({ length: 18 }, (_, i) => ({
       angle: (i / 18) * Math.PI * 2 + Math.random() * 0.25,
       len: 0.95 + Math.random() * 0.65,
@@ -150,6 +170,7 @@ export function GoldenCoreCanvas({ speaking, listening, active, dimmed = false }
 
     let animId = 0;
     let energy = 0.25;
+    let dockLerp = 0.0;
     let lastT = performance.now();
 
     const resize = () => {
@@ -170,29 +191,71 @@ export function GoldenCoreCanvas({ speaking, listening, active, dimmed = false }
       lastT = now;
       const t = now * 0.001;
 
-      const { speaking: spk, listening: lst, active: act, dimmed: dim } = stateRef.current;
+      const {
+        speaking: spk,
+        listening: lst,
+        active: act,
+        dimmed: dim,
+        dockedRight: dock,
+        showConstellation: showStars,
+      } = stateRef.current;
+
       const targetEnergy = spk ? 1.0 : act ? 0.72 : lst ? 0.52 : 0.22;
       energy += (targetEnergy - energy) * Math.min(1, dt * 6.5);
+      dockLerp += ((dock ? 1 : 0) - dockLerp) * Math.min(1, dt * 7.0);
 
       const w = window.innerWidth;
       const h = window.innerHeight;
-      const cx = w * 0.5;
+      const cx = w * (0.5 + dockLerp * 0.31);
       const cy = h * 0.49;
-      const baseR = Math.min(w, h) * 0.235 * (1 + energy * 0.06 * Math.sin(t * 7.0));
+      const scaleFactor = 1.0 - dockLerp * 0.44;
+      const baseR = Math.min(w, h) * 0.235 * scaleFactor * (1 + energy * 0.06 * Math.sin(t * 7.0));
       const focal = Math.min(w, h) * 1.35;
 
       ctx.globalCompositeOperation = "source-over";
       ctx.fillStyle = "#000000";
       ctx.fillRect(0, 0, w, h);
 
+      // Subtle cyan neural constellation network behind Chat (Shorts #11 & #16)
+      if (showStars) {
+        ctx.save();
+        for (const s of stars) {
+          s.x = (s.x + s.vx * dt + 1) % 1;
+          s.y = (s.y + s.vy * dt + 1) % 1;
+        }
+        ctx.lineWidth = 0.7;
+        for (let i = 0; i < stars.length; i++) {
+          const a = stars[i];
+          const ax = a.x * w;
+          const ay = a.y * h;
+          ctx.fillStyle = "rgba(56, 189, 248, 0.55)";
+          ctx.beginPath();
+          ctx.arc(ax, ay, a.r, 0, Math.PI * 2);
+          ctx.fill();
+          for (let j = i + 1; j < stars.length; j++) {
+            const b = stars[j];
+            const dx = ax - b.x * w;
+            const dy = ay - b.y * h;
+            const d2 = dx * dx + dy * dy;
+            if (d2 < 24000) {
+              ctx.strokeStyle = `rgba(0, 240, 255, ${(1 - d2 / 24000) * 0.22})`;
+              ctx.beginPath();
+              ctx.moveTo(ax, ay);
+              ctx.lineTo(b.x * w, b.y * h);
+              ctx.stroke();
+            }
+          }
+        }
+        ctx.restore();
+      }
+
       ctx.save();
-      if (dim) {
-        ctx.globalAlpha = 0.24;
+      if (dim && !dock) {
+        ctx.globalAlpha = 0.22;
       }
 
       ctx.globalCompositeOperation = "lighter";
 
-      // 1. Outer ambient golden aura
       const auraGrad = ctx.createRadialGradient(cx, cy, baseR * 0.08, cx, cy, baseR * 1.9);
       auraGrad.addColorStop(0, `rgba(255, 245, 195, ${0.42 + energy * 0.3})`);
       auraGrad.addColorStop(0.22, `rgba(255, 180, 45, ${0.26 + energy * 0.22})`);
@@ -203,7 +266,6 @@ export function GoldenCoreCanvas({ speaking, listening, active, dimmed = false }
       ctx.arc(cx, cy, baseR * 1.9, 0, Math.PI * 2);
       ctx.fill();
 
-      // 2. Dynamic radial energy beams (intensify when speaking/active)
       const rayStrength = 0.22 + energy * 0.78;
       for (const ray of rays) {
         const pulse = 0.6 + 0.4 * Math.sin(t * (2.2 + energy * 5.0) + ray.phase);
@@ -223,7 +285,6 @@ export function GoldenCoreCanvas({ speaking, listening, active, dimmed = false }
         ctx.stroke();
       }
 
-      // 3. Rotating 3D Geodesic Wireframe Sphere
       const sphereScale = baseR * 0.72;
       const rx = t * 0.18 + Math.sin(t * 0.3) * 0.15;
       const ry = t * (0.28 + energy * 0.25);
@@ -249,7 +310,6 @@ export function GoldenCoreCanvas({ speaking, listening, active, dimmed = false }
         ctx.stroke();
       }
 
-      // 4. Three glowing tilted orbital ring arcs
       const ringTilts: [number, number, number][] = [
         [0.95, 0.35, t * 0.42],
         [-0.85, 0.72, -t * 0.36],
@@ -258,7 +318,7 @@ export function GoldenCoreCanvas({ speaking, listening, active, dimmed = false }
       ringTilts.forEach(([tx, ty, spin], idx) => {
         const rr = baseR * (1.02 + idx * 0.06);
         ctx.strokeStyle = `rgba(255, 182, 52, ${0.32 + energy * 0.28})`;
-        ctx.lineWidth = 3.5 + energy * 2.5;
+        ctx.lineWidth = (3.5 + energy * 2.5) * scaleFactor;
         ctx.beginPath();
         for (let s = 0; s <= 48; s++) {
           const a = spin + (s / 48) * Math.PI * 1.45;
@@ -272,7 +332,6 @@ export function GoldenCoreCanvas({ speaking, listening, active, dimmed = false }
         ctx.stroke();
       });
 
-      // 5. 3D Swirling Particle Cloud & Orbital Ribbons
       for (const p of particles) {
         let vx: number;
         let vy: number;
@@ -314,11 +373,10 @@ export function GoldenCoreCanvas({ speaking, listening, active, dimmed = false }
         ctx.fill();
       }
 
-      // 6. Blazing white-gold inner core
       const coreR = baseR * (0.34 + energy * 0.14);
       const coreGrad = ctx.createRadialGradient(cx, cy, 0, cx, cy, coreR);
       coreGrad.addColorStop(0, "rgba(255, 255, 245, 1)");
-      coreGrad.addColorStop(0.28, `rgba(255, 235, 145, ${0.95})`);
+      coreGrad.addColorStop(0.28, "rgba(255, 235, 145, 0.95)");
       coreGrad.addColorStop(0.62, `rgba(255, 170, 35, ${0.58 + energy * 0.25})`);
       coreGrad.addColorStop(1, "rgba(255, 120, 0, 0)");
       ctx.fillStyle = coreGrad;

@@ -86,7 +86,25 @@ $phrases = @(
     "list reminders",
     "list memories",
     "enable clap wake",
-    "disable clap wake"
+    "disable clap wake",
+    "open 3d viewport",
+    "generate 3d model of iron man mark 85",
+    "generate pdf",
+    "generate presentation",
+    "generate image of iron man",
+    "open test workspace",
+    "undo",
+    "full brightness",
+    "lock laptop",
+    "check battery",
+    "check my youtube stats",
+    "play music",
+    "panic stop",
+    "stop everything",
+    "open chat",
+    "open dashboard",
+    "open settings",
+    "go home"
 )
 $choices.Add($phrases)
 $gb = New-Object System.Speech.Recognition.GrammarBuilder

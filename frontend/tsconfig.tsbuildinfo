@@ -1,1 +1,1 @@
-{"root":["./src/app.tsx","./src/main.tsx","./src/components/bootsplash.tsx","./src/components/goldencorecanvas.tsx"],"version":"5.9.3"}
+{"root":["./src/app.tsx","./src/main.tsx","./src/components/bootsplash.tsx","./src/components/goldencorecanvas.tsx","./src/components/powerspotlight.tsx","./src/components/viewport3dmodal.tsx"],"version":"5.9.3"}

@@ -2,9 +2,13 @@
 
 import ctypes
 import datetime
+import json
 import os
+import re
 import subprocess
 import tkinter as tk
+import urllib.parse
+import urllib.request
 import webbrowser
 from typing import Any
 
@@ -34,6 +38,12 @@ def get_telemetry() -> dict[str, Any]:
     vm = psutil.virtual_memory()
     disk = psutil.disk_usage(os.path.splitdrive(BASE_DIR)[0] + "\\")
     bat = psutil.sensors_battery()
+    secs_left = None
+    time_str = ""
+    if bat and bat.secsleft not in (None, psutil.POWER_TIME_UNKNOWN, psutil.POWER_TIME_UNLIMITED) and bat.secsleft > 0:
+        secs_left = int(bat.secsleft)
+        hrs, rem = divmod(secs_left // 60, 60)
+        time_str = f"{hrs} hours and {rem} minutes" if hrs else f"{rem} minutes"
     return {
         "cpu_percent": round(cpu, 1),
         "ram_percent": round(vm.percent, 1),
@@ -42,6 +52,8 @@ def get_telemetry() -> dict[str, Any]:
         "disk_percent": round(disk.percent, 1),
         "battery_percent": round(bat.percent, 0) if bat else None,
         "battery_plugged": bool(bat.power_plugged) if bat else True,
+        "battery_secs_left": secs_left,
+        "battery_time_str": time_str,
         "active_window": get_active_window_title(),
         "timestamp": datetime.datetime.now().strftime("%H:%M:%S"),
     }
@@ -168,12 +180,12 @@ def set_brightness(level: int | None = None, delta: int = 0) -> str:
     return "Could not change display brightness on this monitor."
 
 
-def organize_folder(folder_name: str = "downloads") -> str:
-    """Safely organize files in Downloads or Desktop into clean category subfolders."""
+def organize_folder_with_undo(folder_name: str = "downloads") -> tuple[str, list[tuple[str, str]]]:
+    """Safely organize files in Downloads or Desktop and return (summary, [(new_path, old_path), ...])."""
     home = os.path.expanduser("~")
     target = os.path.join(home, "Desktop" if "desk" in folder_name.lower() else "Downloads")
     if not os.path.isdir(target):
-        return f"Folder '{target}' not found."
+        return f"Folder '{target}' not found.", []
 
     categories = {
         "Images": {".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg"},
@@ -183,7 +195,7 @@ def organize_folder(folder_name: str = "downloads") -> str:
         "Archives": {".zip", ".rar", ".7z", ".tar", ".gz"},
         "Installers": {".exe", ".msi"},
     }
-    moved = 0
+    moves: list[tuple[str, str]] = []
     for entry in os.scandir(target):
         if not entry.is_file():
             continue
@@ -199,11 +211,145 @@ def organize_folder(folder_name: str = "downloads") -> str:
             dest_path = os.path.join(dest_dir, f"{stem}_{datetime.datetime.now().strftime('%H%M%S')}{suffix}")
         try:
             os.replace(entry.path, dest_path)
-            moved += 1
+            moves.append((dest_path, entry.path))
         except Exception:
             pass
     label = os.path.basename(target)
-    return f"Organized {moved} files into category folders inside {label}." if moved else f"Your {label} folder is already clean."
+    msg = f"Organized {len(moves)} files into category folders inside {label}." if moves else f"Your {label} folder is already clean."
+    return msg, moves
+
+
+def organize_folder(folder_name: str = "downloads") -> str:
+    msg, _ = organize_folder_with_undo(folder_name)
+    return msg
+
+
+def undo_file_moves(moves: list[tuple[str, str]]) -> int:
+    restored = 0
+    for new_path, old_path in reversed(moves):
+        try:
+            if os.path.exists(new_path) and not os.path.exists(old_path):
+                os.replace(new_path, old_path)
+                restored += 1
+        except Exception:
+            pass
+    return restored
+
+
+def open_route(destination: str, origin: str = "") -> str:
+    dest_q = urllib.parse.quote(destination.strip())
+    if origin.strip():
+        orig_q = urllib.parse.quote(origin.strip())
+        url = f"https://www.google.com/maps/dir/{orig_q}/{dest_q}"
+        webbrowser.open(url)
+        return f"Opening Maps route from {origin.strip().title()} to {destination.strip().title()}."
+    url = f"https://www.google.com/maps/dir/?api=1&destination={dest_q}"
+    webbrowser.open(url)
+    return f"Opening Maps directions to {destination.strip().title()}."
+
+
+def web_search(query: str, engine: str = "google") -> str:
+    q = urllib.parse.quote(query.strip())
+    if engine == "amazon":
+        webbrowser.open(f"https://www.amazon.in/s?k={q}")
+        return f"Searching Amazon for {query.strip()}."
+    if engine == "books":
+        webbrowser.open(f"https://www.google.com/search?tbm=bks&q={q}")
+        return f"Searching Google Books for {query.strip()}."
+    if engine == "youtube":
+        webbrowser.open(f"https://www.youtube.com/results?search_query={q}")
+        return f"Searching YouTube for {query.strip()}."
+    webbrowser.open(f"https://www.google.com/search?q={q}")
+    return f"Searching Google for {query.strip()}."
+
+
+def play_music(query: str = "") -> str:
+    clean = query.strip()
+    if clean:
+        webbrowser.open(f"https://www.youtube.com/results?search_query={urllib.parse.quote(clean)}")
+        return f"Opening YouTube to play {clean}."
+    webbrowser.open("https://music.youtube.com")
+    return "Opening YouTube Music."
+
+
+def fetch_youtube_stats(handle: str = "@jarvis_ai_spark") -> dict[str, Any]:
+    h = handle.strip()
+    if not h.startswith("@") and not h.startswith("http"):
+        h = "@" + h
+    url = h if h.startswith("http") else f"https://www.youtube.com/{h}"
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0", "Accept-Language": "en-US,en;q=0.9"})
+        with urllib.request.urlopen(req, timeout=5.0) as resp:
+            raw = resp.read().decode("utf-8", errors="ignore")
+        subs_m = re.search(r'"subscriberCountText":\{"simpleText":"([^"]+)"\}', raw) or re.search(r'([\d.,]+[KMB]?\s+subscribers)', raw, re.I)
+        vids_m = re.search(r'"videosCountText":\{"runs":\[\{"text":"([^"]+)"\}', raw) or re.search(r'([\d,]+\s+videos)', raw, re.I)
+        name_m = re.search(r'<title>([^<]+)</title>', raw)
+        subs = subs_m.group(1) if subs_m else "unavailable"
+        vids = vids_m.group(1) if vids_m else "unavailable"
+        title = name_m.group(1).replace(" - YouTube", "").strip() if name_m else h
+        return {"ok": True, "channel": title, "subscribers": subs, "videos": vids}
+    except Exception as exc:
+        return {"ok": False, "channel": h, "error": str(exc)}
+
+
+def lock_workstation() -> str:
+    try:
+        ctypes.windll.user32.LockWorkStation()
+        return "Workstation locked."
+    except Exception as exc:
+        return f"Unable to lock workstation: {exc}"
+
+
+def schedule_power(action: str = "shutdown", delay_sec: int = 15) -> str:
+    flag = "/r" if action == "restart" else "/s"
+    try:
+        subprocess.run(["shutdown", flag, "/t", str(max(5, delay_sec))], capture_output=True)
+        return f"PC {action} scheduled in {delay_sec} seconds. Say 'Cancel shutdown' or 'Undo' to abort."
+    except Exception as exc:
+        return f"Could not schedule {action}: {exc}"
+
+
+def abort_power() -> str:
+    try:
+        subprocess.run(["shutdown", "/a"], capture_output=True)
+        return "Cancelled scheduled PC shutdown or restart."
+    except Exception:
+        return "No active shutdown timer to cancel."
+
+
+def open_workspace_bundle(ws: dict[str, Any]) -> tuple[str, list[int]]:
+    pids: list[int] = []
+    launched = 0
+    for app in ws.get("apps", []):
+        try:
+            p = subprocess.Popen([app], shell=False)
+            pids.append(p.pid)
+            launched += 1
+        except Exception:
+            try:
+                subprocess.Popen([app], shell=True)
+                launched += 1
+            except Exception:
+                pass
+    for path in ws.get("paths", []):
+        try:
+            subprocess.Popen(["code", path], shell=True)
+            launched += 1
+        except Exception:
+            pass
+    if ws.get("path"):
+        try:
+            subprocess.Popen([ws.get("app", "code"), ws["path"]], shell=True)
+            launched += 1
+        except Exception:
+            pass
+    for url in ws.get("urls", []):
+        try:
+            webbrowser.open(url)
+            launched += 1
+        except Exception:
+            pass
+    return f"Launched workspace ({launched} items opened). Say 'Undo' to close launched apps.", pids
 
 
 def find_files(query: str, max_results: int = 5) -> str:
