@@ -105,6 +105,65 @@ class JarvisBrain:
             return automator.abort_power()
         return "Successfully reversed the last command."
 
+    @staticmethod
+    def _parse_whatsapp_command(lower: str) -> Optional[tuple[str, str, bool]]:
+        """Parse desktop/phone WhatsApp message intents -> (recipient, message, force_desktop) or None."""
+        norm = lower.replace("whats app", "whatsapp").strip()
+        if re.match(r"^(?:open|launch|start)\s+whatsapp(?:\s+(?:in|on)\s+(?:my\s+|the\s+)?(?:phone|mobile|android|device|laptop|pc|computer|desktop))?$", norm):
+            return None
+
+        force_desktop = bool(re.search(r"\b(?:laptop|pc|computer|desktop)\b", norm))
+        cleaned = re.sub(
+            r"\b(?:on|in)\s+(?:my\s+|the\s+)?(?:laptop|pc|computer|desktop|phone|mobile|android|device)\b",
+            "",
+            norm,
+        ).strip()
+        cleaned = re.sub(r"\s+", " ", cleaned)
+
+        m_msg_to = re.match(r"^send\s+(?:a\s+)?(.+?)\s+to\s+(?:my\s+)?(.+?)\s+(?:on|in)\s+whatsapp$", cleaned)
+        if m_msg_to:
+            body = m_msg_to.group(1).strip()
+            recip = m_msg_to.group(2).strip()
+            if body in ("msg", "message", "text"):
+                body = ""
+            return recip, body, force_desktop
+
+        m_std = re.match(
+            r"^(?:send\s+)?(?:a\s+)?(?:whatsapp(?:\s+(?:msg|message))?|(?:msg|message)\s+(?:on|in)\s+whatsapp)\s+(?:to\s+)?(?:my\s+)?(.+?)\s+(?:saying|that|message|msg|:)\s+(.+)$",
+            cleaned,
+        )
+        if m_std:
+            return m_std.group(1).strip(), m_std.group(2).strip(), force_desktop
+
+        m_direct = re.match(
+            r"^(?:message|msg|text)\s+(?:my\s+)?(.+?)\s+(?:on|in)\s+whatsapp(?:\s+(?:saying|that|:)\s+(.+))?$",
+            cleaned,
+        )
+        if m_direct:
+            return m_direct.group(1).strip(), (m_direct.group(2) or "").strip(), force_desktop
+
+        m_to_only = re.match(
+            r"^(?:send\s+)?(?:a\s+)?(?:whatsapp(?:\s+(?:msg|message))?|(?:msg|message)\s+(?:on|in)\s+whatsapp)\s+to\s+(?:my\s+)?(.+)$",
+            cleaned,
+        )
+        if m_to_only:
+            return m_to_only.group(1).strip(), "", force_desktop
+
+        m_msg_on_wa_to = re.match(r"^send\s+(?:a\s+)?(.+?)\s+(?:on|in)\s+whatsapp\s+to\s+(?:my\s+)?(.+)$", cleaned)
+        if m_msg_on_wa_to:
+            body = m_msg_on_wa_to.group(1).strip()
+            recip = m_msg_on_wa_to.group(2).strip()
+            if body not in ("msg", "message", "text"):
+                return recip, body, force_desktop
+
+        if re.match(
+            r"^(?:send\s+(?:a\s+)?(?:msg|message)\s+(?:on|in)\s+whatsapp|send\s+(?:a\s+)?whatsapp\s+(?:msg|message)|(?:msg|message)\s+(?:on|in)\s+whatsapp|whatsapp\s+(?:msg|message))$",
+            cleaned,
+        ):
+            return "", "", True
+
+        return None
+
     def handle_command(self, raw_text: str, source: str = "hud") -> dict[str, Any]:
         text = raw_text.strip()
         wake_phrase = str(self.memory.personalization.get("assistant_name", "jarvis")).lower().strip(".")
@@ -348,21 +407,21 @@ class JarvisBrain:
             return self._finish(text, "clap_on", f"Clap wake sensor status: {st}. Double-clap anytime to wake.", f"clap:{st}")
 
         # 6. Android Phone Control via ADB (WhatsApp, SMS, Unlock, Apps, Calls)
-        m_wa = re.match(
-            r"^(?:send\s+)?(?:whatsapp(?:\s+message)?\s+(?:to\s+)?|(.+?)\s+on\s+whatsapp)(.+)$",
-            lower,
-        )
-        m_wa_hi = re.match(r"^send\s+(.+?)\s+to\s+(?:my\s+)?(.+?)\s+on\s+whatsapp$", lower)
-        if m_wa_hi:
-            reply = self.phone.send_whatsapp(m_wa_hi.group(2), m_wa_hi.group(1))
-            return self._finish(text, "phone_whatsapp", reply, f"phone:whatsapp:{m_wa_hi.group(2).strip()}")
-        m_wa_std = re.match(
-            r"^(?:send\s+)?whatsapp\s+(?:message\s+)?(?:to\s+)?(.+?)\s+(?:saying|that|message|:)\s+(.+)$",
-            lower,
-        )
-        if m_wa_std:
-            reply = self.phone.send_whatsapp(m_wa_std.group(1), m_wa_std.group(2))
-            return self._finish(text, "phone_whatsapp", reply, f"phone:whatsapp:{m_wa_std.group(1).strip()}")
+        if "whatsapp" in lower or "whats app" in lower:
+            wa_parsed = self._parse_whatsapp_command(lower)
+            if wa_parsed is not None:
+                recipient, msg_body, force_desktop = wa_parsed
+                try:
+                    reply = self.phone.send_whatsapp(recipient, msg_body, force_desktop=force_desktop)
+                except TypeError:
+                    reply = self.phone.send_whatsapp(recipient, msg_body)
+                return self._finish(
+                    text,
+                    "phone_whatsapp",
+                    reply,
+                    f"phone:whatsapp:{recipient or 'desktop'}",
+                    source=source,
+                )
 
         m_sms = re.match(
             r"^(?:send\s+)?(?:sms|text(?:\s+message)?)\s+(?:to\s+)?(.+?)\s+(?:saying|that|:)\s+(.+)$",

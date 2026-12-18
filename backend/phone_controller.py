@@ -617,18 +617,40 @@ class PhoneController:
                     return cnum, cname.title()
         return "", cleaned.title()
 
-    def send_whatsapp(self, recipient: str, message: str) -> str:
-        """Open a pre-filled WhatsApp message on connected Android phone (or desktop WhatsApp Web)."""
+    def send_whatsapp(self, recipient: str = "", message: str = "", force_desktop: bool = False) -> str:
+        """Open a pre-filled WhatsApp message via installed Windows WhatsApp Desktop app (or connected Android phone)."""
+        from . import automator
+
         serial, _ = self._active_serial()
-        num, display = self._resolve_contact_number(serial, recipient)
+        use_phone = bool(serial) and not force_desktop
+        clean_recipient = recipient.strip()
+        num, display = self._resolve_contact_number(serial if use_phone else None, clean_recipient) if clean_recipient else ("", "")
+
+        # Prefer installed Windows WhatsApp Desktop whenever phone isn't used/connected or laptop is targeted
+        if not use_phone and automator.has_whatsapp_desktop():
+            if num:
+                wa_num = re.sub(r"[^\d]", "", num)
+                if automator.open_whatsapp_desktop(phone=wa_num, message=message):
+                    self._last_action = f"WhatsApp Desktop -> {display}"
+                    return f"Opened WhatsApp Desktop app for {display}."
+            else:
+                if automator.open_whatsapp_desktop():
+                    self._last_action = "WhatsApp Desktop"
+                    if clean_recipient:
+                        return (
+                            f"Opened WhatsApp Desktop app on your laptop. "
+                            f"Add '{clean_recipient.lower()}' in Settings -> Phone Contacts to auto-fill messages."
+                        )
+                    return "Opened WhatsApp Desktop app on your laptop. Select a chat or say 'Send WhatsApp to <name> saying <message>'."
+
         if not num:
             return (
                 f"Couldn't find a WhatsApp number for '{display or recipient}'. "
-                f"Add '{recipient.lower()}' in J.A.R.V.I.S. Settings -> Phone Contacts."
+                f"Add '{clean_recipient.lower()}' in J.A.R.V.I.S. Settings -> Phone Contacts."
             )
         wa_num = re.sub(r"[^\d]", "", num)
         url = f"https://wa.me/{wa_num}?text={urllib.parse.quote(message.strip())}"
-        if serial:
+        if use_phone and serial:
             if self._is_screen_on(serial) is False:
                 self._run_adb(["shell", "input", "keyevent", "224"], serial=serial)
                 time.sleep(0.25)

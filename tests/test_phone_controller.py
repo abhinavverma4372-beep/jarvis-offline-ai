@@ -4,6 +4,7 @@ import os
 import tempfile
 from unittest.mock import MagicMock, patch
 
+from backend import automator
 from backend.brain import JarvisBrain
 from backend.phone_controller import PhoneController, find_adb
 from backend.scroller import UniversalScroller
@@ -107,9 +108,50 @@ def test_call_my_sister_alias_and_brain_routing() -> None:
             assert out_hotstar["intent"] == "phone_open_app"
 
 
+def test_whatsapp_opens_installed_desktop_app_instead_of_chrome() -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        pc = _make_controller(tmp)
+        pc.update_config(contacts={"sister": "+919876543210"})
+        speaker = OfflineSpeaker()
+        speaker.muted = True
+        scroller = MagicMock(spec=UniversalScroller)
+        brain = JarvisBrain(scroller=scroller, speaker=speaker, phone=pc)
+
+        with patch.object(pc, "_active_serial", return_value=(None, "No device")), patch(
+            "backend.automator.has_whatsapp_desktop", return_value=True
+        ), patch("backend.automator.os.startfile") as m_start, patch("webbrowser.open") as m_web:
+            # 1. Generic "send msg on whatsapp" opens WhatsApp Desktop app (not Chrome)
+            res_msg = brain.handle_command("send msg on whatsapp")
+            assert res_msg["intent"] == "phone_whatsapp"
+            assert "WhatsApp Desktop" in res_msg["reply"]
+            m_start.assert_called_with("whatsapp:")
+            assert not m_web.called
+
+            # 2. "send a message on whatsapp to sister saying hello" pre-fills desktop URI
+            res_prefill = brain.handle_command("send message on whatsapp to sister saying hello there")
+            assert res_prefill["intent"] == "phone_whatsapp"
+            assert "WhatsApp Desktop" in res_prefill["reply"]
+            assert m_start.call_args.args[0] == "whatsapp://send?phone=919876543210&text=hello%20there"
+            assert not m_web.called
+
+            # 3. "open whatsapp" opens WhatsApp Desktop (not web.whatsapp.com in Chrome)
+            res_open = automator.open_target("whatsapp")
+            assert "WhatsApp Desktop" in res_open
+            m_start.assert_called_with("whatsapp:")
+            assert not m_web.called
+
+            # 4. Explicit "on my laptop" forces desktop even if a phone is connected
+            with patch.object(pc, "_active_serial", return_value=("ABC123", None)):
+                res_laptop = brain.handle_command("send hi to sister on whatsapp on my laptop")
+                assert res_laptop["intent"] == "phone_whatsapp"
+                assert "WhatsApp Desktop" in res_laptop["reply"]
+                assert m_start.call_args.args[0] == "whatsapp://send?phone=919876543210&text=hi"
+
+
 if __name__ == "__main__":
     test_adb_binary_detected()
     test_phone_unlock_with_pin()
     test_open_jiohotstar_variants()
     test_call_my_sister_alias_and_brain_routing()
-    print("All 4 Phone Controller & Brain tests PASSED.")
+    test_whatsapp_opens_installed_desktop_app_instead_of_chrome()
+    print("All 5 Phone Controller & WhatsApp Desktop tests PASSED.")

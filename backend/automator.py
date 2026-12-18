@@ -78,9 +78,52 @@ def _scan_start_menu_apps() -> dict[str, str]:
     return found
 
 
+def has_whatsapp_desktop() -> bool:
+    """Return True when the native Windows WhatsApp Desktop app / protocol is installed."""
+    try:
+        import winreg
+
+        with winreg.OpenKey(winreg.HKEY_CLASSES_ROOT, "whatsapp"):
+            return True
+    except OSError:
+        pass
+    pkgs_dir = os.path.join(os.environ.get("LOCALAPPDATA", ""), "Packages")
+    if os.path.isdir(pkgs_dir):
+        try:
+            for entry in os.listdir(pkgs_dir):
+                if "whatsappdesktop" in entry.lower():
+                    return True
+        except OSError:
+            pass
+    return False
+
+
+def open_whatsapp_desktop(phone: str = "", message: str = "") -> bool:
+    """Launch the installed WhatsApp Desktop Windows app (optionally pre-filling chat & message)."""
+    if not has_whatsapp_desktop():
+        return False
+    wa_num = re.sub(r"[^\d]", "", phone or "")
+    msg = (message or "").strip()
+    if wa_num:
+        query = f"phone={wa_num}"
+        if msg:
+            query += f"&text={urllib.parse.quote(msg)}"
+        uri = f"whatsapp://send?{query}"
+    else:
+        uri = "whatsapp:"
+    try:
+        os.startfile(uri)
+        return True
+    except Exception:
+        return False
+
+
 def open_target(target: str) -> str:
     t = re.sub(r"\b(?:please|the|app|website|site)\b", " ", target.lower()).strip()
     t = re.sub(r"\s+", " ", t)
+    wa_target = re.sub(r"\s+(?:on|in)\s+(?:my\s+)?(?:laptop|pc|computer|desktop)$", "", t).strip()
+    if wa_target in ("whatsapp", "whats app", "whatsapp desktop") and open_whatsapp_desktop():
+        return "Launching WhatsApp Desktop app."
     urls = {
         "youtube shorts": "https://www.youtube.com/shorts",
         "shorts": "https://www.youtube.com/shorts",
