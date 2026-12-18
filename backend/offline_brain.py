@@ -329,6 +329,7 @@ class OfflineBrain:
                     "model": model,
                     "messages": messages,
                     "stream": False,
+                    "keep_alive": "15m",
                 }
             ).encode("utf-8")
             req = urllib.request.Request(
@@ -337,7 +338,7 @@ class OfflineBrain:
                 headers={"Content-Type": "application/json"},
                 method="POST",
             )
-            with urllib.request.urlopen(req, timeout=22.0) as resp:
+            with urllib.request.urlopen(req, timeout=90.0) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
                 msg = data.get("message", {}) if isinstance(data, dict) else {}
                 txt = str(msg.get("content", "") or data.get("response", "")).strip()
@@ -439,6 +440,17 @@ class OfflineBrain:
                 llm_reply = self._query_ollama(text, recalled, model)
                 if llm_reply:
                     return {"intent": "ollama_chat", "reply": llm_reply, "action": f"ollama:{tier}:{model}"}
+                if recalled:
+                    return {
+                        "intent": "offline_grounded",
+                        "reply": f"From local memory: {recalled[0]['content']}",
+                        "action": f"memory:recall:{recalled[0]['id']}",
+                    }
+                return {
+                    "intent": "ollama_busy",
+                    "reply": f"Local model {model} took too long to respond on this turn. Please try again—it is now warmed up.",
+                    "action": f"ollama:timeout:{model}",
+                }
 
         # 5. Grounded offline response from SQLite Vector Memory
         if recalled and any(
