@@ -1545,6 +1545,7 @@ export function App() {
       {viewport3DModel && (
         <Viewport3DModal
           modelName={viewport3DModel}
+          speaking={speaker.speaking}
           onClose={() => setViewport3DModel(null)}
         />
       )}

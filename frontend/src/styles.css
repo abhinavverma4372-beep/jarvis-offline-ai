@@ -664,6 +664,11 @@ body,
   padding: 18px;
 }
 
+.modal-backdrop.holo-backdrop {
+  background: rgba(0, 4, 12, 0.34);
+  backdrop-filter: blur(2.5px);
+}
+
 .modal-card {
   width: min(640px, 100%);
   max-height: 88vh;
@@ -804,27 +809,42 @@ body,
 
 /* ==================== JARVIS 3D VIEWPORT CANVAS (SHORT #5) ==================== */
 .holo-modal {
-  width: min(920px, 100%);
-  background: rgba(3, 14, 28, 0.94);
-  border: 1px solid rgba(0, 240, 255, 0.45);
+  width: min(940px, 100%);
+  background: rgba(2, 12, 26, 0.76);
+  backdrop-filter: blur(10px);
+  border: 1px solid rgba(0, 240, 255, 0.55);
   border-radius: 14px;
   padding: 18px 20px;
-  box-shadow: 0 0 65px rgba(0, 220, 255, 0.24), inset 0 0 30px rgba(0, 240, 255, 0.06);
+  box-shadow: 0 0 70px rgba(0, 220, 255, 0.25), inset 0 0 34px rgba(0, 240, 255, 0.08);
 }
 
 .holo-grid {
   display: grid;
-  grid-template-columns: 1.55fr 0.9fr;
+  grid-template-columns: 1.58fr 0.88fr;
   gap: 14px;
   margin-top: 12px;
 }
 
 .holo-canvas-box {
   position: relative;
-  border: 1px solid rgba(0, 240, 255, 0.3);
+  overflow: hidden;
+  border: 1px solid rgba(0, 240, 255, 0.34);
   border-radius: 10px;
-  background: radial-gradient(circle at 50% 50%, rgba(0, 80, 120, 0.22), #020812 75%);
+  background: radial-gradient(circle at 50% 50%, rgba(255, 195, 0, 0.08), rgba(0, 50, 88, 0.28) 45%, rgba(2, 8, 18, 0.72) 85%);
   padding: 10px;
+}
+
+.holo-scan-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: repeating-linear-gradient(
+    to bottom,
+    rgba(0, 240, 255, 0.03) 0px,
+    rgba(0, 240, 255, 0.03) 1px,
+    transparent 1px,
+    transparent 4px
+  );
 }
 
 .holo-hud-top {

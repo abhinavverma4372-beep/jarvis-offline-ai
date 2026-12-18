@@ -2,11 +2,41 @@ import { ChangeEvent, useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
+import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
+import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
+import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 import { Box, Grid, RotateCcw, Sparkles, Upload, X } from "lucide-react";
+
+type RenderMode = "gold_holo" | "cyan_holo" | "armor";
 
 interface Viewport3DModalProps {
   modelName: string;
+  speaking?: boolean;
   onClose: () => void;
+}
+
+function createExtrudedPlate(
+  pts: [number, number][],
+  depth: number,
+  bevelSize = 0.025,
+  mat: THREE.Material
+): THREE.Mesh {
+  const shape = new THREE.Shape();
+  shape.moveTo(pts[0][0], pts[0][1]);
+  for (let i = 1; i < pts.length; i++) {
+    shape.lineTo(pts[i][0], pts[i][1]);
+  }
+  shape.closePath();
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth,
+    bevelEnabled: true,
+    bevelThickness: bevelSize,
+    bevelSize,
+    bevelSegments: 2,
+  });
+  geo.center();
+  return new THREE.Mesh(geo, mat);
 }
 
 function buildIronManMark85(): THREE.Group {
@@ -14,153 +44,374 @@ function buildIronManMark85(): THREE.Group {
 
   const redArmor = new THREE.MeshStandardMaterial({
     color: 0xb91c1c,
-    metalness: 0.85,
-    roughness: 0.24,
+    metalness: 0.88,
+    roughness: 0.2,
   });
   const goldArmor = new THREE.MeshStandardMaterial({
-    color: 0xfbbf24,
-    metalness: 0.9,
-    roughness: 0.18,
+    color: 0xfacc15,
+    metalness: 0.92,
+    roughness: 0.16,
   });
   const titanium = new THREE.MeshStandardMaterial({
-    color: 0x334155,
-    metalness: 0.82,
-    roughness: 0.35,
+    color: 0x1e293b,
+    metalness: 0.84,
+    roughness: 0.34,
   });
-  const glowCyan = new THREE.MeshBasicMaterial({ color: 0x67e8f9 });
+  const glowEnergy = new THREE.MeshBasicMaterial({ color: 0xa5f3fc });
+  const glowGold = new THREE.MeshBasicMaterial({ color: 0xfff3b0 });
 
-  // Helmet & Sculpted Gold Faceplate
+  // 1. Sculpted Mark 85 Helmet & Brow Cowl
   const headGroup = new THREE.Group();
-  headGroup.position.set(0, 1.56, 0);
-  const skull = new THREE.Mesh(new THREE.SphereGeometry(0.24, 28, 24), redArmor);
-  skull.scale.set(0.92, 1.12, 1.02);
-  headGroup.add(skull);
+  headGroup.position.set(0, 1.56, 0.02);
 
-  const faceplate = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.14, 0.34, 16), goldArmor);
-  faceplate.position.set(0, -0.02, 0.12);
-  faceplate.scale.set(0.95, 1.0, 0.72);
+  const cranium = new THREE.Mesh(new THREE.SphereGeometry(0.225, 28, 22), redArmor);
+  cranium.scale.set(0.9, 1.12, 1.04);
+  headGroup.add(cranium);
+
+  const faceplate = createExtrudedPlate(
+    [
+      [-0.145, 0.18],
+      [0.145, 0.18],
+      [0.158, 0.02],
+      [0.115, -0.17],
+      [0.045, -0.21],
+      [-0.045, -0.21],
+      [-0.115, -0.17],
+      [-0.158, 0.02],
+    ],
+    0.09,
+    0.02,
+    goldArmor
+  );
+  faceplate.position.set(0, -0.015, 0.145);
   headGroup.add(faceplate);
 
-  // Glowing Visor Eyes
-  const eyeGeo = new THREE.BoxGeometry(0.085, 0.026, 0.04);
-  const leftEye = new THREE.Mesh(eyeGeo, glowCyan);
-  leftEye.position.set(-0.072, 0.04, 0.235);
-  leftEye.rotation.z = -0.14;
-  const rightEye = new THREE.Mesh(eyeGeo, glowCyan);
-  rightEye.position.set(0.072, 0.04, 0.235);
-  rightEye.rotation.z = 0.14;
-  headGroup.add(leftEye, rightEye);
+  // Brow crest + chin guard
+  const brow = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.045, 0.12), redArmor);
+  brow.position.set(0, 0.125, 0.16);
+  brow.rotation.x = 0.25;
+  const chinGuard = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.055, 0.12), redArmor);
+  chinGuard.position.set(0, -0.195, 0.13);
+  headGroup.add(brow, chinGuard);
+
+  // Ear transducers + Glowing Eyes
+  for (const s of [-1, 1]) {
+    const ear = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.04, 14), goldArmor);
+    ear.rotation.z = Math.PI * 0.5;
+    ear.position.set(s * 0.205, 0.01, -0.02);
+    const eye = new THREE.Mesh(new THREE.BoxGeometry(0.088, 0.024, 0.03), glowGold);
+    eye.position.set(s * 0.068, 0.055, 0.215);
+    eye.rotation.z = s * 0.16;
+    eye.rotation.y = s * -0.14;
+    headGroup.add(ear, eye);
+  }
   suit.add(headGroup);
 
-  // Neck
-  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 0.16, 16), titanium);
+  // Neck + Collar
+  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.135, 0.17, 16), titanium);
   neck.position.set(0, 1.28, 0);
-  suit.add(neck);
+  const collar = new THREE.Mesh(new THREE.TorusGeometry(0.2, 0.045, 10, 28, Math.PI * 1.15), goldArmor);
+  collar.position.set(0, 1.22, 0.03);
+  collar.rotation.x = Math.PI * 0.48;
+  collar.rotation.z = -Math.PI * 0.08;
+  suit.add(neck, collar);
 
-  // Sculpted Chest Plate & Clavicle Armor
-  const chest = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.34, 0.62, 24), redArmor);
-  chest.position.set(0, 0.92, 0);
-  chest.scale.set(1.06, 1.0, 0.64);
-  suit.add(chest);
+  // 2. Angular Mark LXXXV Breastplate & Chest Arc Reactor
+  const torsoCore = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.31, 0.64, 16), redArmor);
+  torsoCore.position.set(0, 0.9, -0.02);
+  torsoCore.scale.set(1.06, 1.0, 0.62);
+  suit.add(torsoCore);
 
-  const shoulderTrim = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.045, 12, 28, Math.PI), goldArmor);
-  shoulderTrim.position.set(0, 1.15, 0.06);
-  shoulderTrim.rotation.x = Math.PI * 0.52;
-  suit.add(shoulderTrim);
+  const chestPlate = createExtrudedPlate(
+    [
+      [-0.4, 0.26],
+      [-0.14, 0.32],
+      [0.14, 0.32],
+      [0.4, 0.26],
+      [0.34, -0.16],
+      [0.14, -0.28],
+      [-0.14, -0.28],
+      [-0.34, -0.16],
+    ],
+    0.16,
+    0.03,
+    redArmor
+  );
+  chestPlate.position.set(0, 0.96, 0.17);
+  suit.add(chestPlate);
 
-  // Glowing Chest Arc Reactor
-  const reactorOuter = new THREE.Mesh(new THREE.TorusGeometry(0.11, 0.022, 12, 28), titanium);
-  reactorOuter.position.set(0, 0.96, 0.29);
-  const reactorCore = new THREE.Mesh(new THREE.CircleGeometry(0.092, 24), glowCyan);
-  reactorCore.position.set(0, 0.96, 0.305);
-  suit.add(reactorOuter, reactorCore);
+  // Gold clavicle vents + Trapezium shoulder trim
+  for (const s of [-1, 1]) {
+    const trap = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.08, 0.22), goldArmor);
+    trap.position.set(s * 0.28, 1.22, 0.04);
+    trap.rotation.z = s * -0.26;
+    const chestFlare = createExtrudedPlate(
+      [
+        [0, 0.12],
+        [0.17, 0.08],
+        [0.14, -0.12],
+        [-0.02, -0.06],
+      ],
+      0.06,
+      0.015,
+      goldArmor
+    );
+    chestFlare.position.set(s * 0.26, 0.99, 0.24);
+    suit.add(trap, chestFlare);
+  }
 
-  // Segmented Abs & Waist
-  for (let i = 0; i < 3; i++) {
-    const ab = new THREE.Mesh(new THREE.CylinderGeometry(0.33 - i * 0.015, 0.31 - i * 0.015, 0.13, 20), i % 2 === 0 ? goldArmor : redArmor);
-    ab.position.set(0, 0.55 - i * 0.14, 0);
-    ab.scale.set(1.0, 1.0, 0.64);
+  // Hexagonal Mark 85 Arc Reactor
+  const reactorHousing = new THREE.Mesh(new THREE.CylinderGeometry(0.135, 0.145, 0.06, 6), titanium);
+  reactorHousing.rotation.x = Math.PI * 0.5;
+  reactorHousing.position.set(0, 0.99, 0.265);
+  const reactorRing = new THREE.Mesh(new THREE.TorusGeometry(0.1, 0.016, 10, 6), glowEnergy);
+  reactorRing.position.set(0, 0.99, 0.295);
+  const reactorCore = new THREE.Mesh(new THREE.CylinderGeometry(0.062, 0.062, 0.03, 6), glowEnergy);
+  reactorCore.rotation.x = Math.PI * 0.5;
+  reactorCore.position.set(0, 0.99, 0.295);
+  suit.add(reactorHousing, reactorRing, reactorCore);
+
+  // 3. Dorsal Nanotech Winglet / Thruster Flaps
+  for (const s of [-1, 1]) {
+    const wing = createExtrudedPlate(
+      [
+        [0, 0.22],
+        [0.24, 0.34],
+        [0.32, 0.05],
+        [0.05, -0.18],
+      ],
+      0.04,
+      0.012,
+      redArmor
+    );
+    wing.position.set(s * 0.24, 1.04, -0.26);
+    wing.rotation.y = s * -0.38;
+    const booster = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.04, 0.12, 12), glowEnergy);
+    booster.position.set(s * 0.14, 0.92, -0.24);
+    booster.rotation.x = -0.35;
+    suit.add(wing, booster);
+  }
+
+  // 4. Segmented Nanotech Abs + Obliques + Pelvis Armor
+  for (let i = 0; i < 4; i++) {
+    const wTop = 0.32 - i * 0.015;
+    const ab = new THREE.Mesh(
+      new THREE.CylinderGeometry(wTop, wTop - 0.012, 0.1, 16),
+      i === 1 ? goldArmor : titanium
+    );
+    ab.position.set(0, 0.56 - i * 0.11, 0);
+    ab.scale.set(0.98, 1.0, 0.62);
     suit.add(ab);
   }
-
-  const pelvis = new THREE.Mesh(new THREE.CylinderGeometry(0.31, 0.24, 0.24, 20), redArmor);
-  pelvis.position.set(0, 0.12, 0);
-  pelvis.scale.set(1.0, 1.0, 0.68);
+  const pelvis = createExtrudedPlate(
+    [
+      [-0.31, 0.12],
+      [0.31, 0.12],
+      [0.24, -0.12],
+      [0.08, -0.2],
+      [-0.08, -0.2],
+      [-0.24, -0.12],
+    ],
+    0.24,
+    0.025,
+    redArmor
+  );
+  pelvis.position.set(0, 0.12, 0.01);
   suit.add(pelvis);
 
-  // Arms, Pauldrons & Palm Repulsors
-  for (const side of [-1, 1]) {
-    const pauldron = new THREE.Mesh(new THREE.SphereGeometry(0.19, 20, 16), redArmor);
-    pauldron.position.set(side * 0.56, 1.12, 0);
-    pauldron.scale.set(1.05, 0.88, 0.95);
-    suit.add(pauldron);
+  // 5. Layered Arms, Flared Pauldrons & Palm Repulsors
+  for (const s of [-1, 1]) {
+    const pauldronOuter = new THREE.Mesh(new THREE.SphereGeometry(0.21, 20, 16), redArmor);
+    pauldronOuter.position.set(s * 0.57, 1.13, 0);
+    pauldronOuter.scale.set(1.12, 0.85, 0.96);
 
-    const bicep = new THREE.Mesh(new THREE.CapsuleGeometry(0.105, 0.34, 8, 16), goldArmor);
-    bicep.position.set(side * 0.62, 0.8, 0);
-    bicep.rotation.z = side * 0.16;
-    suit.add(bicep);
+    const pauldronTrim = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.05, 0.24), goldArmor);
+    pauldronTrim.position.set(s * 0.6, 1.21, 0);
+    pauldronTrim.rotation.z = s * -0.28;
 
-    const forearm = new THREE.Mesh(new THREE.CylinderGeometry(0.105, 0.082, 0.42, 16), redArmor);
-    forearm.position.set(side * 0.69, 0.38, 0.05);
-    forearm.rotation.z = side * 0.1;
-    forearm.rotation.x = -0.15;
-    suit.add(forearm);
+    const bicep = new THREE.Mesh(new THREE.CapsuleGeometry(0.108, 0.33, 8, 16), goldArmor);
+    bicep.position.set(s * 0.63, 0.79, 0);
+    bicep.rotation.z = s * 0.15;
 
-    const repulsor = new THREE.Mesh(new THREE.SphereGeometry(0.045, 12, 12), glowCyan);
-    repulsor.position.set(side * 0.72, 0.14, 0.09);
-    suit.add(repulsor);
+    const elbow = new THREE.Mesh(new THREE.SphereGeometry(0.095, 14, 12), titanium);
+    elbow.position.set(s * 0.67, 0.57, 0.02);
+
+    const forearm = new THREE.Mesh(new THREE.CylinderGeometry(0.112, 0.084, 0.43, 14), redArmor);
+    forearm.position.set(s * 0.71, 0.34, 0.06);
+    forearm.rotation.z = s * 0.09;
+    forearm.rotation.x = -0.16;
+
+    const gauntletCrest = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.26, 0.06), goldArmor);
+    gauntletCrest.position.set(s * 0.75, 0.34, 0.06);
+
+    const hand = new THREE.Mesh(new THREE.BoxGeometry(0.095, 0.12, 0.11), redArmor);
+    hand.position.set(s * 0.73, 0.09, 0.1);
+    const repulsor = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.025, 16), glowEnergy);
+    repulsor.rotation.x = Math.PI * 0.5;
+    repulsor.position.set(s * 0.73, 0.08, 0.155);
+
+    suit.add(pauldronOuter, pauldronTrim, bicep, elbow, forearm, gauntletCrest, hand, repulsor);
   }
 
-  // Legs, Knee Armor, Shins & Boots
-  for (const side of [-1, 1]) {
-    const thigh = new THREE.Mesh(new THREE.CapsuleGeometry(0.13, 0.48, 8, 18), goldArmor);
-    thigh.position.set(side * 0.21, -0.32, 0);
-    suit.add(thigh);
+  // 6. Sculpted Legs, Knee Shields, Shins & Thruster Boots
+  for (const s of [-1, 1]) {
+    const thigh = new THREE.Mesh(new THREE.CapsuleGeometry(0.135, 0.46, 8, 18), goldArmor);
+    thigh.position.set(s * 0.21, -0.31, 0);
+    const thighPlate = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.38, 0.14), redArmor);
+    thighPlate.position.set(s * 0.22, -0.31, 0.065);
 
-    const knee = new THREE.Mesh(new THREE.SphereGeometry(0.12, 16, 14), redArmor);
-    knee.position.set(side * 0.21, -0.64, 0.04);
-    suit.add(knee);
+    const knee = createExtrudedPlate(
+      [
+        [-0.08, 0.11],
+        [0.08, 0.11],
+        [0.1, -0.04],
+        [0, -0.12],
+        [-0.1, -0.04],
+      ],
+      0.09,
+      0.015,
+      goldArmor
+    );
+    knee.position.set(s * 0.21, -0.62, 0.11);
 
-    const shin = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.09, 0.54, 18), redArmor);
-    shin.position.set(side * 0.21, -0.96, 0);
-    suit.add(shin);
+    const shin = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.095, 0.56, 16), redArmor);
+    shin.position.set(s * 0.21, -0.96, 0);
+    const shinTrim = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.44, 0.08), goldArmor);
+    shinTrim.position.set(s * 0.21, -0.94, 0.115);
 
-    const boot = new THREE.Mesh(new THREE.BoxGeometry(0.19, 0.12, 0.32), redArmor);
-    boot.position.set(side * 0.21, -1.28, 0.06);
-    suit.add(boot);
+    const boot = new THREE.Mesh(new THREE.BoxGeometry(0.19, 0.12, 0.34), redArmor);
+    boot.position.set(s * 0.21, -1.29, 0.065);
+    const toeCap = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.065, 0.12), goldArmor);
+    toeCap.position.set(s * 0.21, -1.31, 0.2);
+
+    suit.add(thigh, thighPlate, knee, shin, shinTrim, boot, toeCap);
   }
 
   return suit;
 }
 
+function buildIronManHelmetBust(): THREE.Group {
+  const bust = new THREE.Group();
+  const redArmor = new THREE.MeshStandardMaterial({ color: 0xb91c1c, metalness: 0.9, roughness: 0.18 });
+  const goldArmor = new THREE.MeshStandardMaterial({ color: 0xfacc15, metalness: 0.94, roughness: 0.14 });
+  const glowEyes = new THREE.MeshBasicMaterial({ color: 0xfff5b8 });
+  const titanium = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.85, roughness: 0.3 });
+
+  const dome = new THREE.Mesh(new THREE.SphereGeometry(0.85, 36, 28), redArmor);
+  dome.scale.set(0.88, 1.15, 1.05);
+  bust.add(dome);
+
+  const mask = createExtrudedPlate(
+    [
+      [-0.56, 0.68],
+      [0.56, 0.68],
+      [0.62, 0.08],
+      [0.44, -0.66],
+      [0.18, -0.82],
+      [-0.18, -0.82],
+      [-0.44, -0.66],
+      [-0.62, 0.08],
+    ],
+    0.34,
+    0.06,
+    goldArmor
+  );
+  mask.position.set(0, -0.06, 0.56);
+  bust.add(mask);
+
+  const brow = new THREE.Mesh(new THREE.BoxGeometry(1.06, 0.18, 0.45), redArmor);
+  brow.position.set(0, 0.48, 0.56);
+  brow.rotation.x = 0.25;
+  const jaw = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.22, 0.5), redArmor);
+  jaw.position.set(0, -0.78, 0.46);
+  const neckStand = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.58, 0.48, 24), titanium);
+  neckStand.position.set(0, -1.16, 0);
+  bust.add(brow, jaw, neckStand);
+
+  for (const s of [-1, 1]) {
+    const ear = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.16, 20), goldArmor);
+    ear.rotation.z = Math.PI * 0.5;
+    ear.position.set(s * 0.78, 0.02, -0.05);
+    const eye = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.095, 0.08), glowEyes);
+    eye.position.set(s * 0.26, 0.2, 0.78);
+    eye.rotation.z = s * 0.16;
+    eye.rotation.y = s * -0.15;
+    bust.add(ear, eye);
+  }
+  return bust;
+}
+
 function buildArcReactor(): THREE.Group {
   const grp = new THREE.Group();
-  const metal = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.9, roughness: 0.22 });
-  const gold = new THREE.MeshStandardMaterial({ color: 0xfbbf24, metalness: 0.92, roughness: 0.18 });
-  const glow = new THREE.MeshBasicMaterial({ color: 0x00f0ff });
+  const metal = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.9, roughness: 0.22 });
+  const gold = new THREE.MeshStandardMaterial({ color: 0xfacc15, metalness: 0.92, roughness: 0.16 });
+  const glow = new THREE.MeshBasicMaterial({ color: 0x67e8f9 });
+  const glowCore = new THREE.MeshBasicMaterial({ color: 0xffffff });
 
-  const outerRing = new THREE.Mesh(new THREE.TorusGeometry(1.05, 0.12, 18, 48), metal);
-  const innerRing = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.065, 16, 40), glow);
-  const centerCore = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.38, 0.18, 32), glow);
+  const outerRing = new THREE.Mesh(new THREE.TorusGeometry(1.1, 0.13, 20, 56), metal);
+  const innerRing = new THREE.Mesh(new THREE.TorusGeometry(0.7, 0.075, 18, 48), glow);
+  const triFrame = new THREE.Mesh(new THREE.TorusGeometry(0.45, 0.045, 12, 3), gold);
+  const centerCore = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.34, 0.22, 32), glowCore);
   centerCore.rotation.x = Math.PI * 0.5;
-  grp.add(outerRing, innerRing, centerCore);
+  grp.add(outerRing, innerRing, triFrame, centerCore);
 
-  for (let i = 0; i < 10; i++) {
-    const a = (i / 10) * Math.PI * 2;
-    const coil = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.28, 0.22), gold);
-    coil.position.set(Math.cos(a) * 1.02, Math.sin(a) * 1.02, 0);
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * Math.PI * 2;
+    const coil = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.28, 0.24), gold);
+    coil.position.set(Math.cos(a) * 1.08, Math.sin(a) * 1.08, 0);
     coil.rotation.z = a + Math.PI * 0.5;
     grp.add(coil);
   }
   return grp;
 }
 
-export function Viewport3DModal({ modelName, onClose }: Viewport3DModalProps) {
+function createFresnelHologramMaterial(hexColor: number, uniforms: { uTime: { value: number }; uScanY: { value: number } }) {
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      uColor: { value: new THREE.Color(hexColor) },
+      uTime: uniforms.uTime,
+      uScanY: uniforms.uScanY,
+    },
+    vertexShader: `
+      varying vec3 vNormalWorld;
+      varying vec3 vPosWorld;
+      void main() {
+        vec4 worldPos = modelMatrix * vec4(position, 1.0);
+        vPosWorld = worldPos.xyz;
+        vNormalWorld = normalize(mat3(modelMatrix) * normal);
+        gl_Position = projectionMatrix * viewMatrix * worldPos;
+      }
+    `,
+    fragmentShader: `
+      uniform vec3 uColor;
+      uniform float uTime;
+      uniform float uScanY;
+      varying vec3 vNormalWorld;
+      varying vec3 vPosWorld;
+      void main() {
+        vec3 viewDir = normalize(cameraPosition - vPosWorld);
+        float fresnel = pow(1.0 - abs(dot(viewDir, normalize(vNormalWorld))), 2.1);
+        float scanlines = 0.72 + 0.28 * sin(vPosWorld.y * 38.0 - uTime * 6.5);
+        float beam = exp(-abs(vPosWorld.y - uScanY) * 8.5) * 0.9;
+        float alpha = clamp(0.14 + fresnel * 0.85 + beam, 0.12, 0.96);
+        vec3 finalCol = uColor * (0.75 + fresnel * 1.35 + beam) * scanlines;
+        gl_FragColor = vec4(finalCol, alpha);
+      }
+    `,
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    blending: THREE.AdditiveBlending,
+  });
+}
+
+export function Viewport3DModal({ modelName, speaking = false, onClose }: Viewport3DModalProps) {
   const [selectedModel, setSelectedModel] = useState(modelName);
-  const [hologramMode, setHologramMode] = useState(false);
+  const [renderMode, setRenderMode] = useState<RenderMode>("gold_holo");
   const [showGrid, setShowGrid] = useState(true);
   const [autoRotate, setAutoRotate] = useState(true);
-  const [telemetry, setTelemetry] = useState({ yaw: "0.00", pitch: "0.00", dist: "4.8" });
+  const [showHud, setShowHud] = useState(true);
+  const [telemetry, setTelemetry] = useState({ yaw: "0.00", pitch: "1.42", dist: "4.65" });
 
   const mountRef = useRef<HTMLDivElement | null>(null);
   const sceneRef = useRef<{
@@ -170,10 +421,12 @@ export function Viewport3DModal({ modelName, onClose }: Viewport3DModalProps) {
     controls: OrbitControls;
     camera: THREE.PerspectiveCamera;
     originalMats: WeakMap<THREE.Mesh, THREE.Material | THREE.Material[]>;
+    edgeOverlays: THREE.LineSegments[];
+    sharedUniforms: { uTime: { value: number }; uScanY: { value: number } };
   } | null>(null);
 
-  const optsRef = useRef({ hologramMode, showGrid, autoRotate });
-  optsRef.current = { hologramMode, showGrid, autoRotate };
+  const optsRef = useRef({ renderMode, showGrid, autoRotate, speaking });
+  optsRef.current = { renderMode, showGrid, autoRotate, speaking };
 
   useEffect(() => {
     setSelectedModel(modelName);
@@ -184,62 +437,179 @@ export function Viewport3DModal({ modelName, onClose }: Viewport3DModalProps) {
     if (!box) return;
 
     const w = box.clientWidth || 560;
-    const h = 380;
+    const h = 400;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+
     const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setPixelRatio(dpr);
     renderer.setSize(w, h);
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.25;
+    renderer.toneMappingExposure = 1.24;
     box.innerHTML = "";
     box.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(42, w / h, 0.1, 100);
-    camera.position.set(0.6, 0.5, 4.7);
+    camera.position.set(0.65, 0.42, 4.65);
+
+    let composer: EffectComposer | null = null;
+    let bloomPass: UnrealBloomPass | null = null;
+    try {
+      composer = new EffectComposer(renderer);
+      composer.setPixelRatio(dpr);
+      composer.setSize(w, h);
+      composer.addPass(new RenderPass(scene, camera));
+      bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.72, 0.55, 0.25);
+      composer.addPass(bloomPass);
+      composer.addPass(new OutputPass());
+    } catch {
+      composer = null;
+      bloomPass = null;
+    }
 
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
     controls.dampingFactor = 0.08;
     controls.autoRotate = true;
-    controls.autoRotateSpeed = 1.8;
+    controls.autoRotateSpeed = 2.0;
 
-    scene.add(new THREE.AmbientLight(0xdbeafe, 0.75));
-    const keyLight = new THREE.DirectionalLight(0xfff1d6, 2.4);
+    scene.add(new THREE.AmbientLight(0xdbeafe, 0.8));
+    const keyLight = new THREE.DirectionalLight(0xfff1d6, 2.5);
     keyLight.position.set(3, 5, 4);
-    const rimLight = new THREE.DirectionalLight(0x00f0ff, 1.8);
+    const rimLight = new THREE.DirectionalLight(0xffd000, 1.8);
     rimLight.position.set(-4, 2, -3);
     const reactorLight = new THREE.PointLight(0x00f0ff, 2.2, 6);
     reactorLight.position.set(0, 0.8, 1.2);
     scene.add(keyLight, rimLight, reactorLight);
 
+    // Holographic Emitter Pedestal & Calibrated Rings
     const gridGroup = new THREE.Group();
-    const gridHelper = new THREE.GridHelper(6, 20, 0x00f0ff, 0x0c4a6e);
+    const gridHelper = new THREE.GridHelper(6.5, 22, 0xffd000, 0x0c4a6e);
     gridHelper.position.y = -1.42;
     gridGroup.add(gridHelper);
-    for (const r of [0.85, 1.45, 2.05]) {
+
+    const floorRings: THREE.Mesh[] = [];
+    const ringDefs: [number, number, number][] = [
+      [0.85, 0.87, 0x00f0ff],
+      [1.25, 1.28, 0xffd000],
+      [1.68, 1.71, 0xffb703],
+      [2.12, 2.14, 0x00f0ff],
+    ];
+    ringDefs.forEach(([rIn, rOut, col]) => {
       const ring = new THREE.Mesh(
-        new THREE.RingGeometry(r, r + 0.015, 64),
-        new THREE.MeshBasicMaterial({ color: 0x00f0ff, side: THREE.DoubleSide, transparent: true, opacity: 0.45 })
+        new THREE.RingGeometry(rIn, rOut, 64),
+        new THREE.MeshBasicMaterial({
+          color: col,
+          side: THREE.DoubleSide,
+          transparent: true,
+          opacity: 0.65,
+          blending: THREE.AdditiveBlending,
+        })
       );
       ring.rotation.x = -Math.PI * 0.5;
       ring.position.y = -1.41;
       gridGroup.add(ring);
+      floorRings.push(ring);
+    });
+
+    // Vertical holographic laser sweep ring
+    const scanRingMat = new THREE.MeshBasicMaterial({
+      color: 0xffd000,
+      transparent: true,
+      opacity: 0.7,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+    });
+    const scanRing = new THREE.Mesh(new THREE.RingGeometry(1.18, 1.24, 64), scanRingMat);
+    scanRing.rotation.x = Math.PI * 0.5;
+    gridGroup.add(scanRing);
+
+    // 240 Rising Hologram Emitter Particles around suit
+    const pCount = 240;
+    const pPos = new Float32Array(pCount * 3);
+    for (let i = 0; i < pCount; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const r = 0.5 + Math.random() * 1.45;
+      pPos[i * 3] = Math.cos(a) * r;
+      pPos[i * 3 + 1] = -1.4 + Math.random() * 3.3;
+      pPos[i * 3 + 2] = Math.sin(a) * r;
     }
+    const pGeo = new THREE.BufferGeometry();
+    pGeo.setAttribute("position", new THREE.BufferAttribute(pPos, 3));
+    const pMat = new THREE.PointsMaterial({
+      size: 0.042,
+      color: 0xffd84d,
+      transparent: true,
+      opacity: 0.78,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const holoParticles = new THREE.Points(pGeo, pMat);
+    gridGroup.add(holoParticles);
     scene.add(gridGroup);
 
     const modelGroup = new THREE.Group();
     scene.add(modelGroup);
 
     const originalMats = new WeakMap<THREE.Mesh, THREE.Material | THREE.Material[]>();
-    sceneRef.current = { scene, modelGroup, gridGroup, controls, camera, originalMats };
+    const sharedUniforms = { uTime: { value: 0 }, uScanY: { value: 0 } };
+    sceneRef.current = {
+      scene,
+      modelGroup,
+      gridGroup,
+      controls,
+      camera,
+      originalMats,
+      edgeOverlays: [],
+      sharedUniforms,
+    };
 
     let animId = 0;
     let tick = 0;
-    const loop = () => {
-      controls.autoRotate = optsRef.current.autoRotate;
+    let lastT = performance.now();
+    const loop = (now: number) => {
+      const dt = Math.min(0.05, (now - lastT) / 1000);
+      lastT = now;
+      const t = now * 0.001;
+      const { autoRotate: rot, showGrid: grid, renderMode: mode, speaking: spk } = optsRef.current;
+
+      sharedUniforms.uTime.value = t;
+      const scanY = Math.sin(t * (spk ? 2.4 : 1.35)) * 1.55;
+      sharedUniforms.uScanY.value = scanY;
+
+      controls.autoRotate = rot;
+      controls.autoRotateSpeed = spk ? 4.4 : 2.0;
       controls.update();
-      gridGroup.visible = optsRef.current.showGrid;
-      renderer.render(scene, camera);
+
+      gridGroup.visible = grid;
+      scanRing.position.y = scanY;
+      const holoCol = mode === "cyan_holo" ? 0x00f0ff : 0xffd000;
+      scanRingMat.color.setHex(holoCol);
+      pMat.color.setHex(holoCol);
+      pMat.opacity = spk ? 0.95 : 0.72;
+
+      floorRings.forEach((fr, idx) => {
+        fr.rotation.z += dt * (idx % 2 === 0 ? 0.45 : -0.35) * (spk ? 2.5 : 1.0);
+      });
+
+      const posAttr = pGeo.getAttribute("position") as THREE.BufferAttribute;
+      const arr = posAttr.array as Float32Array;
+      const riseSpeed = spk ? 1.15 : 0.52;
+      for (let i = 0; i < pCount; i++) {
+        arr[i * 3 + 1] += dt * riseSpeed;
+        if (arr[i * 3 + 1] > 1.9) arr[i * 3 + 1] = -1.4;
+      }
+      posAttr.needsUpdate = true;
+
+      if (bloomPass) {
+        bloomPass.strength = mode === "armor" ? (spk ? 0.78 : 0.48) : spk ? 1.28 : 0.92;
+      }
+
+      if (composer) {
+        composer.render();
+      } else {
+        renderer.render(scene, camera);
+      }
 
       tick++;
       if (tick % 10 === 0) {
@@ -256,6 +626,7 @@ export function Viewport3DModal({ modelName, onClose }: Viewport3DModalProps) {
     return () => {
       cancelAnimationFrame(animId);
       controls.dispose();
+      composer?.dispose();
       renderer.dispose();
       sceneRef.current = null;
     };
@@ -264,13 +635,21 @@ export function Viewport3DModal({ modelName, onClose }: Viewport3DModalProps) {
   // Load selected built-in 3D model
   useEffect(() => {
     const ctx = sceneRef.current;
-    if (!ctx) return;
-    if (selectedModel.startsWith("custom:")) return;
+    if (!ctx || selectedModel.startsWith("custom:")) return;
 
+    ctx.edgeOverlays.forEach((e) => e.removeFromParent());
+    ctx.edgeOverlays = [];
     while (ctx.modelGroup.children.length) {
       ctx.modelGroup.remove(ctx.modelGroup.children[0]);
     }
-    const built = selectedModel.toLowerCase().includes("arc") ? buildArcReactor() : buildIronManMark85();
+
+    const low = selectedModel.toLowerCase();
+    const built = low.includes("arc")
+      ? buildArcReactor()
+      : low.includes("helmet")
+      ? buildIronManHelmetBust()
+      : buildIronManMark85();
+
     built.traverse((obj) => {
       if ((obj as THREE.Mesh).isMesh) {
         const mesh = obj as THREE.Mesh;
@@ -280,29 +659,44 @@ export function Viewport3DModal({ modelName, onClose }: Viewport3DModalProps) {
     ctx.modelGroup.add(built);
   }, [selectedModel]);
 
-  // Toggle Hologram Cyan Wireframe Shader
+  // Apply Yellow-Gold Fresnel Hologram, Cyan Hologram, or Full Armor PBR mode
   useEffect(() => {
     const ctx = sceneRef.current;
     if (!ctx) return;
-    const holoMat = new THREE.MeshBasicMaterial({
-      color: 0x00f0ff,
-      wireframe: true,
+
+    ctx.edgeOverlays.forEach((e) => e.removeFromParent());
+    ctx.edgeOverlays = [];
+
+    const holoMat =
+      renderMode === "gold_holo"
+        ? createFresnelHologramMaterial(0xffd000, ctx.sharedUniforms)
+        : renderMode === "cyan_holo"
+        ? createFresnelHologramMaterial(0x00f0ff, ctx.sharedUniforms)
+        : null;
+
+    const edgeMat = new THREE.LineBasicMaterial({
+      color: renderMode === "cyan_holo" ? 0x67e8f9 : 0xfff3b0,
       transparent: true,
-      opacity: 0.72,
+      opacity: 0.58,
+      blending: THREE.AdditiveBlending,
     });
+
     ctx.modelGroup.traverse((obj) => {
       if ((obj as THREE.Mesh).isMesh) {
         const mesh = obj as THREE.Mesh;
-        if (hologramMode) {
+        if (holoMat) {
           if (!ctx.originalMats.has(mesh)) ctx.originalMats.set(mesh, mesh.material);
           mesh.material = holoMat;
+          const edges = new THREE.LineSegments(new THREE.EdgesGeometry(mesh.geometry, 24), edgeMat);
+          mesh.add(edges);
+          ctx.edgeOverlays.push(edges);
         } else {
           const orig = ctx.originalMats.get(mesh);
           if (orig) mesh.material = orig;
         }
       }
     });
-  }, [hologramMode, selectedModel]);
+  }, [renderMode, selectedModel]);
 
   function handleGlbUpload(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -314,6 +708,8 @@ export function Viewport3DModal({ modelName, onClose }: Viewport3DModalProps) {
     loader.load(
       url,
       (gltf) => {
+        ctx.edgeOverlays.forEach((ov) => ov.removeFromParent());
+        ctx.edgeOverlays = [];
         while (ctx.modelGroup.children.length) {
           ctx.modelGroup.remove(ctx.modelGroup.children[0]);
         }
@@ -322,7 +718,7 @@ export function Viewport3DModal({ modelName, onClose }: Viewport3DModalProps) {
         const sz = b.getSize(new THREE.Vector3()).length() || 1;
         const center = b.getCenter(new THREE.Vector3());
         root.position.sub(center);
-        root.scale.setScalar(2.8 / sz);
+        root.scale.setScalar(2.85 / sz);
         root.traverse((obj) => {
           if ((obj as THREE.Mesh).isMesh) {
             const m = obj as THREE.Mesh;
@@ -339,11 +735,11 @@ export function Viewport3DModal({ modelName, onClose }: Viewport3DModalProps) {
   }
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
+    <div className="modal-backdrop holo-backdrop" onClick={onClose}>
       <div className="holo-modal" onClick={(e) => e.stopPropagation()}>
-        <div className="panel-head" style={{ borderBottom: "1px solid rgba(0,240,255,0.22)", paddingBottom: 10 }}>
-          <span className="panel-title mono" style={{ color: "#67e8f9", letterSpacing: 2 }}>
-            <Box size={16} color="#00f0ff" /> JARVIS 3D VIEWPORT CANVAS
+        <div className="panel-head" style={{ borderBottom: "1px solid rgba(0,240,255,0.28)", paddingBottom: 10 }}>
+          <span className="panel-title mono" style={{ color: "#ffd166", letterSpacing: 2 }}>
+            <Box size={16} color="#ffd000" /> JARVIS 3D VIEWPORT CANVAS
           </span>
           <button type="button" className="icon-btn" onClick={onClose}>
             <X size={15} />
@@ -352,26 +748,48 @@ export function Viewport3DModal({ modelName, onClose }: Viewport3DModalProps) {
 
         <div className="holo-grid">
           <div className="holo-canvas-box">
-            <div className="holo-hud-top mono">
-              <span>// JARVIS HUD V6.5</span>
-              <span>// DIAGNOSTIC OVERLAY</span>
-            </div>
+            {showHud && (
+              <>
+                <div className="holo-hud-top mono">
+                  <span>// JARVIS HUD V8.0.0 · CORE: 63.5°C</span>
+                  <span>// DIAGNOSTIC OVERLAY · {renderMode === "gold_holo" ? "GOLD HOLO" : renderMode === "cyan_holo" ? "CYAN HOLO" : "ARMOR PBR"}</span>
+                </div>
+                <div className="holo-scan-overlay" />
+              </>
+            )}
 
-            <div ref={mountRef} style={{ width: "100%", height: "380px", cursor: "grab" }} />
+            <div ref={mountRef} style={{ width: "100%", height: "400px", cursor: "grab" }} />
 
             <div className="holo-hud-controls">
-              <button type="button" className={`btn-holo ${showGrid ? "active" : ""}`} onClick={() => setShowGrid(!showGrid)}>
-                <Grid size={12} /> GRID
+              <button
+                type="button"
+                className={`btn-holo ${renderMode === "gold_holo" ? "active" : ""}`}
+                onClick={() => setRenderMode("gold_holo")}
+              >
+                <Sparkles size={12} color="#ffd000" /> GOLD HOLOGRAM
               </button>
               <button
                 type="button"
-                className={`btn-holo ${hologramMode ? "active" : ""}`}
-                onClick={() => setHologramMode(!hologramMode)}
+                className={`btn-holo ${renderMode === "cyan_holo" ? "active" : ""}`}
+                onClick={() => setRenderMode("cyan_holo")}
               >
-                <Sparkles size={12} /> HOLOGRAM
+                <Sparkles size={12} color="#00f0ff" /> CYAN HOLO
+              </button>
+              <button
+                type="button"
+                className={`btn-holo ${renderMode === "armor" ? "active" : ""}`}
+                onClick={() => setRenderMode("armor")}
+              >
+                ARMOR PBR
+              </button>
+              <button type="button" className={`btn-holo ${showGrid ? "active" : ""}`} onClick={() => setShowGrid(!showGrid)}>
+                <Grid size={12} /> GRID
               </button>
               <button type="button" className={`btn-holo ${autoRotate ? "active" : ""}`} onClick={() => setAutoRotate(!autoRotate)}>
                 AUTO ROTATE
+              </button>
+              <button type="button" className={`btn-holo ${showHud ? "active" : ""}`} onClick={() => setShowHud(!showHud)}>
+                HUD
               </button>
               <button
                 type="button"
@@ -379,7 +797,7 @@ export function Viewport3DModal({ modelName, onClose }: Viewport3DModalProps) {
                 onClick={() => {
                   const ctx = sceneRef.current;
                   if (ctx) {
-                    ctx.camera.position.set(0.6, 0.5, 4.7);
+                    ctx.camera.position.set(0.65, 0.42, 4.65);
                     ctx.controls.reset();
                   }
                 }}
@@ -390,26 +808,26 @@ export function Viewport3DModal({ modelName, onClose }: Viewport3DModalProps) {
           </div>
 
           <div className="holo-inspector">
-            <div className="metric-box" style={{ borderColor: "rgba(0,240,255,0.28)" }}>
-              <div className="mono" style={{ fontSize: 11, color: "#38bdf8" }}>ASSET INSPECTOR</div>
-              <div style={{ fontSize: 16, fontWeight: 700, color: "#f8fafc", marginTop: 4 }}>
-                {selectedModel.replace(/^custom:/, "")}
+            <div className="metric-box" style={{ borderColor: "rgba(255,208,0,0.34)" }}>
+              <div className="mono" style={{ fontSize: 11, color: "#ffd166" }}>ASSET: {selectedModel.replace(/^custom:/, "").toUpperCase()}</div>
+              <div className="mono" style={{ fontSize: 11, color: "#94a3b8", marginTop: 6 }}>
+                Format: WebGL Hologram · GLB/GLTF Ready
               </div>
               <div className="mono" style={{ fontSize: 11, color: "#6ee7b7", marginTop: 4 }}>
-                Status: WebGL 3D Active · 60 FPS
+                Status: Viewport Active · 60 FPS Bloom
               </div>
-              <div className="mono" style={{ fontSize: 11, color: "#94a3b8", marginTop: 6 }}>
-                Yaw: {telemetry.yaw} · Pitch: {telemetry.pitch} · Dist: {telemetry.dist}
+              <div className="mono" style={{ fontSize: 11, color: "#38bdf8", marginTop: 6 }}>
+                // TELEMETRY YAW:{telemetry.yaw} · PITCH:{telemetry.pitch} · DIST:{telemetry.dist}
               </div>
               <div style={{ fontSize: 11.5, color: "#94a3b8", marginTop: 6 }}>
-                Drag to rotate • Right-drag to pan • Scroll to zoom
+                Drag to rotate · Right-drag to pan · Scroll to zoom
               </div>
             </div>
 
-            <div className="metric-box" style={{ borderColor: "rgba(0,240,255,0.22)" }}>
-              <div className="mono" style={{ fontSize: 11, color: "#38bdf8", marginBottom: 8 }}>MODELS &amp; .GLB LOADER</div>
+            <div className="metric-box" style={{ borderColor: "rgba(0,240,255,0.28)" }}>
+              <div className="mono" style={{ fontSize: 11, color: "#38bdf8", marginBottom: 8 }}>HOLOGRAM MODELS &amp; .GLB LOADER</div>
               <div style={{ display: "flex", flexDirection: "column", gap: 7 }}>
-                {["Iron Man Mark 85", "Arc Reactor Mk VII"].map((m) => (
+                {["Iron Man Mark 85", "Iron Man Helmet", "Arc Reactor Mk VII"].map((m) => (
                   <button
                     key={m}
                     type="button"
