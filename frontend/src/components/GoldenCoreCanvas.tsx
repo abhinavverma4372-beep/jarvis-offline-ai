@@ -76,7 +76,7 @@ export function GoldenCoreCanvas({
     renderer.setSize(w, h);
     renderer.setClearColor(0x000000, 1);
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.18;
+    renderer.toneMappingExposure = 0.92;
     container.innerHTML = "";
     container.appendChild(renderer.domElement);
 
@@ -84,7 +84,7 @@ export function GoldenCoreCanvas({
     const camera = new THREE.PerspectiveCamera(45, w / h, 0.1, 100);
     camera.position.set(0, 0, 7.8);
 
-    // Post-processing HDR optical bloom for authentic yellow-gold hologram glow
+    // Subtle HDR bloom with high threshold so outer background stays pitch-black (#000000)
     let composer: EffectComposer | null = null;
     let bloomPass: UnrealBloomPass | null = null;
     try {
@@ -92,7 +92,7 @@ export function GoldenCoreCanvas({
       composer.setPixelRatio(dpr);
       composer.setSize(w, h);
       composer.addPass(new RenderPass(scene, camera));
-      bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.98, 0.68, 0.08);
+      bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.36, 0.25, 0.52);
       composer.addPass(bloomPass);
       composer.addPass(new OutputPass());
     } catch {
@@ -101,59 +101,58 @@ export function GoldenCoreCanvas({
     }
 
     const sparkTex = createGlowTexture([
-      [0, "rgba(255,255,255,1)"],
-      [0.24, "rgba(255,236,125,0.95)"],
-      [0.58, "rgba(255,183,3,0.36)"],
+      [0, "rgba(255,248,200,1)"],
+      [0.25, "rgba(255,206,52,0.85)"],
+      [0.6, "rgba(245,140,0,0.22)"],
       [1, "rgba(0,0,0,0)"],
     ]);
     const coreTex = createGlowTexture([
-      [0, "rgba(255,255,255,1)"],
-      [0.18, "rgba(255,244,160,0.98)"],
-      [0.45, "rgba(255,204,25,0.58)"],
-      [0.78, "rgba(251,146,0,0.16)"],
+      [0, "rgba(255,250,210,1)"],
+      [0.2, "rgba(255,212,59,0.92)"],
+      [0.45, "rgba(251,146,0,0.34)"],
+      [0.75, "rgba(234,88,12,0.06)"],
       [1, "rgba(0,0,0,0)"],
     ]);
     const haloTex = createGlowTexture([
-      [0, "rgba(255,220,70,0.48)"],
-      [0.36, "rgba(255,183,3,0.22)"],
-      [0.72, "rgba(245,130,0,0.06)"],
+      [0, "rgba(255,190,30,0.22)"],
+      [0.45, "rgba(245,130,0,0.08)"],
       [1, "rgba(0,0,0,0)"],
     ]);
 
     const coreGroup = new THREE.Group();
     scene.add(coreGroup);
 
-    // 1. Wide Yellow-Gold Hologram Atmospheric Halo + Central Molten Core
+    // 1. Tight Soft Golden Halo + Compact Molten Core (leaves geodesic web sharply visible)
     const haloMat = new THREE.SpriteMaterial({
       map: haloTex,
-      color: 0xffd000,
+      color: 0xffb703,
       transparent: true,
-      opacity: 0.72,
+      opacity: 0.32,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
     const haloSprite = new THREE.Sprite(haloMat);
-    haloSprite.scale.set(4.1, 4.1, 1);
+    haloSprite.scale.set(2.15, 2.15, 1);
     coreGroup.add(haloSprite);
 
     const coreMat = new THREE.SpriteMaterial({
       map: coreTex,
-      color: 0xfff3a1,
+      color: 0xffd84d,
       transparent: true,
-      opacity: 0.96,
+      opacity: 0.92,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
     const coreSprite = new THREE.Sprite(coreMat);
-    coreSprite.scale.set(1.75, 1.75, 1);
+    coreSprite.scale.set(0.82, 0.82, 1);
     coreGroup.add(coreSprite);
 
-    // 2. Dual Geodesic Triangulated Hologram Spheres + Glowing Intersection Nodes
-    const outerIco = new THREE.IcosahedronGeometry(1.14, 2);
+    // 2. Crisp Triangulated Geodesic Wireframes + Vertex Intersection Nodes
+    const outerIco = new THREE.IcosahedronGeometry(1.16, 2);
     const wireMat = new THREE.LineBasicMaterial({
-      color: 0xffd84d,
+      color: 0xffb703,
       transparent: true,
-      opacity: 0.62,
+      opacity: 0.48,
       blending: THREE.AdditiveBlending,
     });
     const outerWire = new THREE.LineSegments(new THREE.WireframeGeometry(outerIco), wireMat);
@@ -163,28 +162,27 @@ export function GoldenCoreCanvas({
     const nodeGeo = new THREE.BufferGeometry();
     nodeGeo.setAttribute("position", new THREE.BufferAttribute(nodePositions, 3));
     const nodeMat = new THREE.PointsMaterial({
-      size: 0.095,
+      size: 0.058,
       map: sparkTex,
-      color: 0xfff5b8,
+      color: 0xffe484,
       transparent: true,
-      opacity: 0.95,
+      opacity: 0.85,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
-    const nodePoints = new THREE.Points(nodeGeo, nodeMat);
-    outerWire.add(nodePoints);
+    outerWire.add(new THREE.Points(nodeGeo, nodeMat));
 
-    const innerIco = new THREE.IcosahedronGeometry(0.74, 1);
+    const innerIco = new THREE.IcosahedronGeometry(0.72, 1);
     const innerWireMat = new THREE.LineBasicMaterial({
-      color: 0xffea61,
+      color: 0xffd000,
       transparent: true,
-      opacity: 0.45,
+      opacity: 0.34,
       blending: THREE.AdditiveBlending,
     });
     const innerWire = new THREE.LineSegments(new THREE.WireframeGeometry(innerIco), innerWireMat);
     coreGroup.add(innerWire);
 
-    // 3. Thick Segmented Stark Gyroscope HUD Arcs & Calibrated Tick Dial
+    // 3. Slender Segmented Stark Gyroscope HUD Arcs & Calibrated Tick Dial
     interface GyroLayer {
       group: THREE.Group;
       speedZ: number;
@@ -207,42 +205,42 @@ export function GoldenCoreCanvas({
     }[] = [
       {
         rot: [0.35, -0.58, 0.28],
-        innerR: 1.48,
-        outerR: 1.62,
+        innerR: 1.52,
+        outerR: 1.575,
         spans: [
-          [0.2, Math.PI * 0.72],
-          [Math.PI + 0.35, Math.PI * 0.46],
+          [0.2, Math.PI * 0.68],
+          [Math.PI + 0.35, Math.PI * 0.44],
         ],
-        spd: [0.34, 0.09, -0.07],
-        ptRadius: 1.66,
-        ptCount: 900,
-        color: 0xffd000,
+        spd: [0.36, 0.09, -0.07],
+        ptRadius: 1.62,
+        ptCount: 680,
+        color: 0xffc300,
       },
       {
         rot: [-0.82, 0.64, 0.15],
-        innerR: 1.29,
-        outerR: 1.38,
+        innerR: 1.32,
+        outerR: 1.365,
         spans: [
-          [0.0, Math.PI * 0.88],
-          [Math.PI + 0.25, Math.PI * 0.52],
+          [0.0, Math.PI * 0.82],
+          [Math.PI + 0.25, Math.PI * 0.48],
         ],
-        spd: [-0.42, -0.11, 0.08],
-        ptRadius: 1.44,
-        ptCount: 780,
-        color: 0xffb703,
+        spd: [-0.44, -0.11, 0.08],
+        ptRadius: 1.42,
+        ptCount: 560,
+        color: 0xfb8500,
       },
       {
         rot: [0.98, 0.22, -0.45],
-        innerR: 1.69,
-        outerR: 1.76,
+        innerR: 1.72,
+        outerR: 1.755,
         spans: [
-          [0.85, Math.PI * 0.58],
-          [Math.PI + 0.9, Math.PI * 0.38],
+          [0.85, Math.PI * 0.54],
+          [Math.PI + 0.9, Math.PI * 0.35],
         ],
-        spd: [0.24, -0.06, 0.12],
-        ptRadius: 1.79,
-        ptCount: 720,
-        color: 0xffe066,
+        spd: [0.25, -0.06, 0.12],
+        ptRadius: 1.78,
+        ptCount: 520,
+        color: 0xffd166,
       },
     ];
 
@@ -256,7 +254,7 @@ export function GoldenCoreCanvas({
         const segMat = new THREE.MeshBasicMaterial({
           color: spec.color,
           transparent: true,
-          opacity: 0.72,
+          opacity: 0.44,
           side: THREE.DoubleSide,
           blending: THREE.AdditiveBlending,
           depthWrite: false,
@@ -264,11 +262,11 @@ export function GoldenCoreCanvas({
         bandMats.push(segMat);
         rg.add(new THREE.Mesh(segGeo, segMat));
 
-        const rimGeo = new THREE.TorusGeometry((spec.innerR + spec.outerR) * 0.5, 0.012, 8, 72, arcLen);
+        const rimGeo = new THREE.TorusGeometry((spec.innerR + spec.outerR) * 0.5, 0.008, 6, 72, arcLen);
         const rimMat = new THREE.MeshBasicMaterial({
-          color: 0xfff3b0,
+          color: 0xffe484,
           transparent: true,
-          opacity: 0.85,
+          opacity: 0.62,
           blending: THREE.AdditiveBlending,
           depthWrite: false,
         });
@@ -282,12 +280,12 @@ export function GoldenCoreCanvas({
       const pCol = new Float32Array(spec.ptCount * 3);
       for (let i = 0; i < spec.ptCount; i++) {
         const a = (i / spec.ptCount) * Math.PI * 2 + (Math.random() - 0.5) * 0.22;
-        const rr = spec.ptRadius + (Math.random() - 0.5) * 0.26;
-        const zOff = (Math.random() - 0.5) * 0.14;
+        const rr = spec.ptRadius + (Math.random() - 0.5) * 0.22;
+        const zOff = (Math.random() - 0.5) * 0.1;
         pPos[i * 3] = Math.cos(a) * rr;
         pPos[i * 3 + 1] = Math.sin(a) * rr;
         pPos[i * 3 + 2] = zOff;
-        const c = new THREE.Color().setHSL(0.105 + Math.random() * 0.042, 1.0, 0.56 + Math.random() * 0.3);
+        const c = new THREE.Color().setHSL(0.088 + Math.random() * 0.042, 1.0, 0.48 + Math.random() * 0.24);
         pCol[i * 3] = c.r;
         pCol[i * 3 + 1] = c.g;
         pCol[i * 3 + 2] = c.b;
@@ -296,11 +294,11 @@ export function GoldenCoreCanvas({
       pGeo.setAttribute("position", new THREE.BufferAttribute(pPos, 3));
       pGeo.setAttribute("color", new THREE.BufferAttribute(pCol, 3));
       const ptsMat = new THREE.PointsMaterial({
-        size: 0.088,
+        size: 0.048,
         map: sparkTex,
         vertexColors: true,
         transparent: true,
-        opacity: 0.94,
+        opacity: 0.78,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
       });
@@ -323,7 +321,7 @@ export function GoldenCoreCanvas({
     for (let i = 0; i < tickCount; i++) {
       const a = (i / tickCount) * Math.PI * 2;
       const rIn = i % 6 === 0 ? 1.2 : 1.25;
-      const rOut = 1.32;
+      const rOut = 1.31;
       tickPositions[i * 6] = Math.cos(a) * rIn;
       tickPositions[i * 6 + 1] = Math.sin(a) * rIn;
       tickPositions[i * 6 + 2] = 0;
@@ -334,17 +332,17 @@ export function GoldenCoreCanvas({
     const tickGeo = new THREE.BufferGeometry();
     tickGeo.setAttribute("position", new THREE.BufferAttribute(tickPositions, 3));
     const tickMat = new THREE.LineBasicMaterial({
-      color: 0xffe066,
+      color: 0xffd166,
       transparent: true,
-      opacity: 0.55,
+      opacity: 0.38,
       blending: THREE.AdditiveBlending,
     });
     const tickRing = new THREE.LineSegments(tickGeo, tickMat);
     tickRing.rotation.set(0.32, 0.2, 0);
     coreGroup.add(tickRing);
 
-    // 4. Outer Swirling Gold-Yellow Hologram Dust Shell (2,600 sparks)
-    const cloudCount = 2600;
+    // 4. Pinpoint Golden-Amber Outer Particle Shell (sharp twinkling sparks on black)
+    const cloudCount = 1900;
     const cloudPos = new Float32Array(cloudCount * 3);
     const cloudBase = new Float32Array(cloudCount * 3);
     const cloudCol = new Float32Array(cloudCount * 3);
@@ -353,7 +351,7 @@ export function GoldenCoreCanvas({
       const v = Math.random();
       const theta = u * Math.PI * 2;
       const phi = Math.acos(2 * v - 1);
-      const r = 1.18 + Math.pow(Math.random(), 0.72) * 0.96;
+      const r = 1.22 + Math.pow(Math.random(), 0.78) * 0.92;
       const x = r * Math.sin(phi) * Math.cos(theta);
       const y = r * Math.cos(phi);
       const z = r * Math.sin(phi) * Math.sin(theta);
@@ -364,7 +362,7 @@ export function GoldenCoreCanvas({
       cloudBase[i * 3 + 1] = y;
       cloudBase[i * 3 + 2] = z;
 
-      const c = new THREE.Color().setHSL(0.105 + Math.random() * 0.045, 1.0, 0.55 + Math.random() * 0.34);
+      const c = new THREE.Color().setHSL(0.085 + Math.random() * 0.045, 1.0, 0.46 + Math.random() * 0.24);
       cloudCol[i * 3] = c.r;
       cloudCol[i * 3 + 1] = c.g;
       cloudCol[i * 3 + 2] = c.b;
@@ -373,36 +371,35 @@ export function GoldenCoreCanvas({
     cloudGeo.setAttribute("position", new THREE.BufferAttribute(cloudPos, 3));
     cloudGeo.setAttribute("color", new THREE.BufferAttribute(cloudCol, 3));
     const cloudMat = new THREE.PointsMaterial({
-      size: 0.072,
+      size: 0.042,
       map: sparkTex,
       vertexColors: true,
       transparent: true,
-      opacity: 0.88,
+      opacity: 0.74,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
     const cloudPoints = new THREE.Points(cloudGeo, cloudMat);
     coreGroup.add(cloudPoints);
 
-    // 5. Sharp Radial Laser/Starburst Light Rays extending beyond rings (Shorts #14 & #18)
-    const rayCount = 32;
+    // 5. Crisp Radial Filament Rays extending outward past rings (Shorts #14 & #18)
+    const rayCount = 28;
     const rayDirs: THREE.Vector3[] = [];
     const rayLens: number[] = [];
     const rayPositions = new Float32Array(rayCount * 2 * 3);
     const rayColors = new Float32Array(rayCount * 2 * 3);
     for (let i = 0; i < rayCount; i++) {
       const theta = (i / rayCount) * Math.PI * 2 + (Math.random() - 0.5) * 0.22;
-      const phi = Math.PI * 0.5 + (Math.random() - 0.5) * 1.15;
+      const phi = Math.PI * 0.5 + (Math.random() - 0.5) * 1.1;
       rayDirs.push(new THREE.Vector3(Math.sin(phi) * Math.cos(theta), Math.cos(phi), Math.sin(phi) * Math.sin(theta)).normalize());
-      rayLens.push(1.55 + Math.random() * 1.35);
+      rayLens.push(1.55 + Math.random() * 1.25);
 
-      // Center bright yellow-white, fading outward to amber gold
       rayColors[i * 6] = 1.0;
-      rayColors[i * 6 + 1] = 0.96;
-      rayColors[i * 6 + 2] = 0.65;
-      rayColors[i * 6 + 3] = 1.0;
-      rayColors[i * 6 + 4] = 0.62;
-      rayColors[i * 6 + 5] = 0.04;
+      rayColors[i * 6 + 1] = 0.88;
+      rayColors[i * 6 + 2] = 0.35;
+      rayColors[i * 6 + 3] = 0.98;
+      rayColors[i * 6 + 4] = 0.45;
+      rayColors[i * 6 + 5] = 0.0;
     }
     const rayGeo = new THREE.BufferGeometry();
     rayGeo.setAttribute("position", new THREE.BufferAttribute(rayPositions, 3));
@@ -410,7 +407,7 @@ export function GoldenCoreCanvas({
     const rayMat = new THREE.LineBasicMaterial({
       vertexColors: true,
       transparent: true,
-      opacity: 0.68,
+      opacity: 0.46,
       blending: THREE.AdditiveBlending,
     });
     const rayLines = new THREE.LineSegments(rayGeo, rayMat);
@@ -429,7 +426,7 @@ export function GoldenCoreCanvas({
     const starGeo = new THREE.BufferGeometry();
     starGeo.setAttribute("position", new THREE.BufferAttribute(starPos, 3));
     const starMat = new THREE.PointsMaterial({
-      size: 0.14,
+      size: 0.11,
       map: sparkTex,
       color: 0x38bdf8,
       transparent: true,
@@ -480,14 +477,12 @@ export function GoldenCoreCanvas({
       const { speaking: spk, listening: lst, active: act, dimmed: dim, dockedRight: dock, showConstellation: showStars } =
         stateRef.current;
 
-      // Fast surge up when speaking begins, smooth settle when finished
       speakMix += ((spk ? 1 : 0) - speakMix) * Math.min(1, dt * (spk ? 9.5 : 4.2));
       listenMix += ((lst ? 1 : 0) - listenMix) * Math.min(1, dt * 6.0);
       activeMix += ((act ? 1 : 0) - activeMix) * Math.min(1, dt * 5.0);
       dockLerp += ((dock ? 1 : 0) - dockLerp) * Math.min(1, dt * 6.5);
       dimLerp += ((dim && !dock ? 1 : 0) - dimLerp) * Math.min(1, dt * 6.5);
 
-      // Multi-harmonic syllabic voice waveform while J.A.R.V.I.S. is talking
       const vocalWave = Math.max(
         0,
         Math.min(
@@ -496,18 +491,18 @@ export function GoldenCoreCanvas({
         )
       );
 
-      const energy = Math.max(speakMix * (0.78 + 0.22 * vocalWave), activeMix * 0.65, listenMix * 0.48, 0.22);
+      const energy = Math.max(speakMix * (0.78 + 0.22 * vocalWave), activeMix * 0.55, listenMix * 0.42, 0.2);
 
-      // SPEAKING EXPANSION: noticeably larger scale (1.30x - 1.44x) & orbital speed boost (3.8x - 5.2x)
-      const idleBreath = 1.0 + 0.022 * Math.sin(t * 1.9);
-      const listenBoost = listenMix * (0.08 + 0.025 * Math.sin(t * 4.5));
-      const speakExpansion = speakMix * (0.31 + 0.14 * vocalWave);
+      // Clean enlargement + speed surge when speaking without over-bright white washout
+      const idleBreath = 1.0 + 0.018 * Math.sin(t * 1.9);
+      const listenBoost = listenMix * (0.06 + 0.02 * Math.sin(t * 4.5));
+      const speakExpansion = speakMix * (0.28 + 0.12 * vocalWave);
       const targetScale = (1.0 - dockLerp * 0.45) * (idleBreath + listenBoost + speakExpansion);
 
       coreGroup.position.set(dockLerp * 2.95, 0, 0);
       coreGroup.scale.setScalar(targetScale);
 
-      const speedMul = 1.0 + listenMix * 0.8 + activeMix * 0.95 + speakMix * (2.95 + 1.45 * vocalWave);
+      const speedMul = 1.0 + listenMix * 0.75 + activeMix * 0.9 + speakMix * (2.8 + 1.35 * vocalWave);
 
       outerWire.rotation.y += dt * 0.24 * speedMul;
       outerWire.rotation.x += dt * 0.09 * speedMul;
@@ -522,40 +517,38 @@ export function GoldenCoreCanvas({
         layer.group.rotation.z += dt * layer.speedZ * speedMul;
         layer.group.rotation.x += dt * layer.speedX * speedMul;
         layer.group.rotation.y += dt * layer.speedY * speedMul;
-        const ringAlpha = (1.0 - dimLerp * 0.72) * (0.58 + energy * 0.4);
+        const ringAlpha = (1.0 - dimLerp * 0.72) * (0.34 + energy * 0.28);
         for (const m of layer.bandMats) {
           (m as THREE.MeshBasicMaterial).opacity = ringAlpha;
         }
-        layer.ptsMat.opacity = (0.76 + energy * 0.24) * (1.0 - dimLerp * 0.72);
-        layer.ptsMat.size = 0.084 + speakMix * 0.036 * vocalWave;
+        layer.ptsMat.opacity = (0.64 + energy * 0.24) * (1.0 - dimLerp * 0.72);
+        layer.ptsMat.size = 0.044 + speakMix * 0.018 * vocalWave;
       }
 
       const opacityMul = 1.0 - dimLerp * 0.74;
-      haloSprite.scale.setScalar(3.95 + speakMix * (1.85 + 0.65 * vocalWave) + listenMix * 0.45);
-      haloMat.opacity = (0.52 + speakMix * 0.45 + listenMix * 0.2) * opacityMul;
-      coreSprite.scale.setScalar(1.65 + speakMix * (0.88 + 0.32 * vocalWave) + listenMix * 0.22);
-      coreMat.opacity = (0.88 + energy * 0.12) * opacityMul;
+      haloSprite.scale.setScalar(2.05 + speakMix * (0.65 + 0.22 * vocalWave) + listenMix * 0.18);
+      haloMat.opacity = (0.24 + speakMix * 0.16 + listenMix * 0.08) * opacityMul;
+      coreSprite.scale.setScalar(0.76 + speakMix * (0.34 + 0.14 * vocalWave) + listenMix * 0.1);
+      coreMat.opacity = (0.86 + energy * 0.12) * opacityMul;
 
-      wireMat.opacity = (0.52 + speakMix * 0.44 + listenMix * 0.18) * opacityMul;
-      innerWireMat.opacity = (0.38 + speakMix * 0.5 + listenMix * 0.16) * opacityMul;
-      nodeMat.size = 0.09 + speakMix * 0.055 * vocalWave;
-      nodeMat.opacity = (0.82 + energy * 0.18) * opacityMul;
-      cloudMat.opacity = (0.78 + energy * 0.22) * opacityMul;
-      cloudMat.size = 0.068 + speakMix * 0.03 * vocalWave;
-      tickMat.opacity = (0.42 + speakMix * 0.52) * opacityMul;
-      rayMat.opacity = (0.34 + speakMix * 0.64 + listenMix * 0.2) * opacityMul;
+      wireMat.opacity = (0.42 + speakMix * 0.28 + listenMix * 0.12) * opacityMul;
+      innerWireMat.opacity = (0.28 + speakMix * 0.28 + listenMix * 0.1) * opacityMul;
+      nodeMat.size = 0.054 + speakMix * 0.025 * vocalWave;
+      nodeMat.opacity = (0.72 + energy * 0.22) * opacityMul;
+      cloudMat.opacity = (0.66 + energy * 0.22) * opacityMul;
+      cloudMat.size = 0.04 + speakMix * 0.014 * vocalWave;
+      tickMat.opacity = (0.3 + speakMix * 0.34) * opacityMul;
+      rayMat.opacity = (0.32 + speakMix * 0.42 + listenMix * 0.14) * opacityMul;
 
-      // Dynamic bloom flare while speaking / dimmed
       if (bloomPass) {
-        bloomPass.strength = (0.94 + listenMix * 0.38 + speakMix * (0.95 + 0.4 * vocalWave)) * (1.0 - dimLerp * 0.62);
+        bloomPass.strength = (0.34 + listenMix * 0.1 + speakMix * (0.24 + 0.1 * vocalWave)) * (1.0 - dimLerp * 0.6);
       }
 
-      // Subtle cloud breathing wave when speaking
       const cAttr = cloudGeo.getAttribute("position") as THREE.BufferAttribute;
       const cArr = cAttr.array as Float32Array;
-      const radialBoost = 1.0 + speakMix * 0.12 * vocalWave;
+      const radialBoost = 1.0 + speakMix * 0.1 * vocalWave;
       for (let i = 0; i < cloudCount; i++) {
-        const wave = 1.0 + speakMix * 0.045 * Math.sin(t * 7.5 + i * 0.17);
+        const wave = 1.0 + speakMix * 0.04 * Math.sin(t * 7.5 + i * 0.17);
         const m = radialBoost * wave;
         cArr[i * 3] = cloudBase[i * 3] * m;
         cArr[i * 3 + 1] = cloudBase[i * 3 + 1] * m;
@@ -563,13 +556,12 @@ export function GoldenCoreCanvas({
       }
       cAttr.needsUpdate = true;
 
-      // Radial laser/starburst filament rays shooting outward
       const rAttr = rayGeo.getAttribute("position") as THREE.BufferAttribute;
       const rArr = rAttr.array as Float32Array;
       for (let i = 0; i < rayCount; i++) {
         const d = rayDirs[i];
         const pulse = 0.72 + 0.28 * Math.sin(t * (3.2 + speakMix * 9.5) + i * 1.13);
-        const len = rayLens[i] * (0.7 + speakMix * (0.85 + 0.38 * vocalWave) + listenMix * 0.25) * pulse;
+        const len = rayLens[i] * (0.72 + speakMix * (0.75 + 0.3 * vocalWave) + listenMix * 0.2) * pulse;
         rArr[i * 6] = 0;
         rArr[i * 6 + 1] = 0;
         rArr[i * 6 + 2] = 0;
@@ -581,7 +573,6 @@ export function GoldenCoreCanvas({
       rayLines.rotation.z += dt * 0.14 * speedMul;
       rayLines.rotation.y -= dt * 0.1 * speedMul;
 
-      // Update cyan constellation mesh for Chat tab
       const targetStarAlpha = showStars ? 0.65 : 0.0;
       starMat.opacity += (targetStarAlpha - starMat.opacity) * Math.min(1, dt * 6);
       lineMat.opacity = starMat.opacity * 0.38;

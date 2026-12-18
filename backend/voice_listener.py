@@ -1,19 +1,20 @@
-"""100% Offline Windows System.Speech Recognition listener."""
+"""100% Offline Continuous Microphone Listener (faster-whisper + VAD primary, Windows System.Speech fallback)."""
 
+from collections import deque
 import json
 import subprocess
 import threading
+import time
 from typing import Callable, Optional
-
 
 PS_SPEECH_SCRIPT = r"""
 Add-Type -AssemblyName System.Speech
-$ErrorActionPreference = 'Stop'
+$rec = New-Object System.Speech.Recognition.SpeechRecognitionEngine
 try {
-    $rec = New-Object System.Speech.Recognition.SpeechRecognitionEngine
     $rec.SetInputToDefaultAudioDevice()
 } catch {
-    Write-Output '{"event":"no_mic","error":"No default microphone detected"}'
+    [Console]::Out.WriteLine('{"event":"no_mic"}')
+    [Console]::Out.Flush()
     exit 0
 }
 
@@ -144,45 +145,72 @@ $rec.LoadGrammar($dictation)
 $rec.InitialSilenceTimeout = [TimeSpan]::FromSeconds(0)
 $rec.BabbleTimeout = [TimeSpan]::FromSeconds(0)
 
-Register-ObjectEvent -InputObject $rec -EventName SpeechRecognized -Action {
-    $res = $Event.SourceEventArgs.Result
-    if ($res.Confidence -ge 0.40) {
-        $obj = @{
-            event = "speech"
-            text = $res.Text
-            confidence = [Math]::Round($res.Confidence, 2)
-            grammar = $res.Grammar.Name
-        } | ConvertTo-Json -Compress
-        Write-Output $obj
-    }
-} | Out-Null
+Register-ObjectEvent -InputObject $rec -EventName SpeechRecognized -SourceIdentifier "JarvisSpeech" | Out-Null
 
-Write-Output '{"event":"ready"}'
+[Console]::Out.WriteLine('{"event":"ready"}')
+[Console]::Out.Flush()
 $rec.RecognizeAsync([System.Speech.Recognition.RecognizeMode]::Multiple)
 
 while ($true) {
-    Start-Sleep -Milliseconds 300
+    $ev = Wait-Event -SourceIdentifier "JarvisSpeech" -Timeout 1
+    if ($ev) {
+        $res = $ev.SourceEventArgs.Result
+        if ($res -and $res.Confidence -ge 0.30) {
+            $obj = @{
+                event = "speech"
+                text = $res.Text
+                confidence = [Math]::Round($res.Confidence, 2)
+                grammar = $res.Grammar.Name
+            } | ConvertTo-Json -Compress
+            [Console]::Out.WriteLine($obj)
+            [Console]::Out.Flush()
+        }
+        Remove-Event -EventIdentifier $ev.EventIdentifier
+    }
 }
 """
 
+_HALLUCINATIONS = {
+    "",
+    ".",
+    "..",
+    "...",
+    "you",
+    "you.",
+    "thank you",
+    "thank you.",
+    "thanks for watching",
+    "thanks for watching.",
+    "thank you for watching",
+    "thank you for watching.",
+    "bye",
+    "bye.",
+    "subtitles by the amara.org community",
+}
+
 
 class OfflineVoiceListener:
-    """Streams offline Windows speech recognition events via PowerShell System.Speech."""
+    """Streams offline microphone transcripts using cached faster-whisper (+ VAD) or fixed Windows System.Speech."""
 
     def __init__(
         self,
         on_transcript: Callable[[str, float], None],
         on_status: Callable[[str], None],
+        is_speaking: Optional[Callable[[], bool]] = None,
     ) -> None:
         self._on_transcript = on_transcript
         self._on_status = on_status
-        self.status = "off"  # "off" | "listening" | "no_mic" | "error"
+        self._is_speaking = is_speaking or (lambda: False)
+        self.status = "off"  # "off" | "starting" | "listening" | "no_mic" | "error"
+        self.engine_name = "none"
         self._proc: Optional[subprocess.Popen[str]] = None
         self._thread: Optional[threading.Thread] = None
+        self._stop_event = threading.Event()
 
     def start(self) -> str:
-        if self._proc and self._proc.poll() is None:
+        if self._thread and self._thread.is_alive() and self.status in ("starting", "listening"):
             return self.status
+        self._stop_event.clear()
         self.status = "starting"
         self._on_status("starting")
         self._thread = threading.Thread(target=self._run, daemon=True)
@@ -190,6 +218,7 @@ class OfflineVoiceListener:
         return self.status
 
     def stop(self) -> str:
+        self._stop_event.set()
         if self._proc and self._proc.poll() is None:
             try:
                 self._proc.terminate()
@@ -200,7 +229,146 @@ class OfflineVoiceListener:
         self._on_status("off")
         return self.status
 
-    def _run(self) -> None:
+    @staticmethod
+    def _load_whisper_model():
+        from faster_whisper import WhisperModel
+
+        for size in ("base", "small", "small.en", "tiny", "tiny.en"):
+            try:
+                return WhisperModel(size, device="cpu", compute_type="int8", local_files_only=True), size
+            except Exception:
+                continue
+        return None, ""
+
+    @staticmethod
+    def _resample_16k(chunk, src_rate: int):
+        import numpy as np
+
+        if src_rate == 16000 or len(chunk) == 0:
+            return chunk
+        n_out = max(1, int(round(len(chunk) * 16000.0 / src_rate)))
+        x_old = np.linspace(0.0, 1.0, len(chunk), endpoint=False)
+        x_new = np.linspace(0.0, 1.0, n_out, endpoint=False)
+        return np.interp(x_new, x_old, chunk).astype(np.float32)
+
+    def _run_whisper_vad(self) -> bool:
+        """Listen continuously via sounddevice + RMS VAD and transcribe offline with local faster-whisper."""
+        try:
+            import numpy as np
+            import sounddevice as sd
+
+            wm, size = self._load_whisper_model()
+            if wm is None:
+                return False
+        except Exception:
+            return False
+
+        # Pick working input device & sample rate
+        try:
+            dev_info = sd.query_devices(kind="input")
+            default_sr = int(float(dev_info.get("default_samplerate") or 16000))
+        except Exception:
+            self.status = "no_mic"
+            self._on_status("no_mic")
+            return True
+
+        sample_rate = 16000
+        try:
+            sd.check_input_settings(samplerate=16000, channels=1, dtype="float32")
+        except Exception:
+            sample_rate = default_sr
+
+        blocksize = max(512, int(sample_rate * 0.032))  # ~32ms blocks
+        self.engine_name = f"faster_whisper:{size}"
+        self.status = "listening"
+        self._on_status("listening")
+
+        pre_roll: deque[np.ndarray] = deque(maxlen=10)
+        speech_frames: list[np.ndarray] = []
+        speaking_active = False
+        silence_blocks = 0
+        noise_rms = 0.008
+        warmup_blocks = 16
+        echo_cooldown_until = 0.0
+        peak_rms = 0.0
+
+        def _transcribe_buffer(frames: list[np.ndarray]) -> None:
+            audio = np.concatenate(frames)
+            audio = self._resample_16k(audio, sample_rate)
+            if len(audio) < 5200:  # < 0.32s click/noise
+                return
+            segs, _ = wm.transcribe(
+                audio,
+                language="en",
+                beam_size=1,
+                vad_filter=False,
+                condition_on_previous_text=False,
+                initial_prompt="Hey Jarvis, Jarvis, open YouTube, open WhatsApp, unlock my phone, call my sister, alarm lagao.",
+            )
+            txt = " ".join(s.text.strip() for s in segs).strip()
+            low = txt.lower().strip()
+            if not txt or len(low) < 2 or low in _HALLUCINATIONS:
+                return
+            self._on_transcript(txt, 0.92)
+
+        try:
+            with sd.InputStream(samplerate=sample_rate, channels=1, dtype="float32", blocksize=blocksize) as stream:
+                while not self._stop_event.is_set():
+                    data, _ = stream.read(blocksize)
+                    chunk = data[:, 0].copy()
+
+                    if self._is_speaking():
+                        echo_cooldown_until = time.monotonic() + 0.45
+                        speech_frames.clear()
+                        speaking_active = False
+                        pre_roll.clear()
+                        continue
+                    if time.monotonic() < echo_cooldown_until:
+                        pre_roll.clear()
+                        continue
+
+                    rms = float(np.sqrt(np.mean(chunk * chunk) + 1e-10))
+                    if warmup_blocks > 0:
+                        noise_rms = 0.7 * noise_rms + 0.3 * rms
+                        warmup_blocks -= 1
+                        pre_roll.append(chunk)
+                        continue
+
+                    thresh = max(0.011, noise_rms * 2.6)
+                    if not speaking_active:
+                        pre_roll.append(chunk)
+                        if rms >= thresh:
+                            speaking_active = True
+                            silence_blocks = 0
+                            peak_rms = rms
+                            speech_frames = list(pre_roll)
+                        else:
+                            noise_rms = 0.96 * noise_rms + 0.04 * rms
+                    else:
+                        speech_frames.append(chunk)
+                        if rms > peak_rms:
+                            peak_rms = rms
+                        if rms < thresh * 0.75:
+                            silence_blocks += 1
+                        else:
+                            silence_blocks = 0
+
+                        # Stop phrase after ~0.64s trailing silence or 10s max clip
+                        if silence_blocks >= 20 or len(speech_frames) >= 312:
+                            frames_copy = speech_frames
+                            speech_frames = []
+                            speaking_active = False
+                            silence_blocks = 0
+                            pre_roll.clear()
+                            if peak_rms >= max(0.014, noise_rms * 2.8):
+                                _transcribe_buffer(frames_copy)
+        except Exception:
+            if not self._stop_event.is_set():
+                return False
+        return True
+
+    def _run_sapi_powershell(self) -> None:
+        self.engine_name = "windows_sapi"
         try:
             creation_flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
             self._proc = subprocess.Popen(
@@ -212,6 +380,8 @@ class OfflineVoiceListener:
             )
             assert self._proc.stdout is not None
             for line in self._proc.stdout:
+                if self._stop_event.is_set():
+                    break
                 line = line.strip()
                 if not line:
                     continue
@@ -230,12 +400,18 @@ class OfflineVoiceListener:
                 elif ev == "speech":
                     text = str(data.get("text", "")).strip()
                     conf = float(data.get("confidence", 0.0))
-                    if text:
+                    if text and not self._is_speaking():
                         self._on_transcript(text, conf)
         except Exception:
-            self.status = "error"
-            self._on_status("error")
-        finally:
-            if self.status == "listening":
-                self.status = "off"
-                self._on_status("off")
+            if not self._stop_event.is_set():
+                self.status = "error"
+                self._on_status("error")
+
+    def _run(self) -> None:
+        try:
+            if not self._run_whisper_vad() and not self._stop_event.is_set():
+                self._run_sapi_powershell()
+        except Exception:
+            if not self._stop_event.is_set():
+                self.status = "error"
+                self._on_status("error")

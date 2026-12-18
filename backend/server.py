@@ -177,6 +177,7 @@ def record_and_broadcast_command(source: str, user_text: str, result: dict[str, 
 
 
 def on_voice_transcript(text: str, confidence: float) -> None:
+    manager.broadcast_threadsafe({"type": "subtitle", "text": text})
     result = brain.handle_command(text, source="voice")
     if result["intent"] == "ignored_no_wake":
         return
@@ -187,7 +188,11 @@ def on_voice_status(status: str) -> None:
     manager.broadcast_threadsafe({"type": "voice_status", "status": status})
 
 
-voice = OfflineVoiceListener(on_transcript=on_voice_transcript, on_status=on_voice_status)
+voice = OfflineVoiceListener(
+    on_transcript=on_voice_transcript,
+    on_status=on_voice_status,
+    is_speaking=lambda: speaker.speaking,
+)
 
 
 @app.on_event("startup")

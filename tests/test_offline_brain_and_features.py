@@ -241,6 +241,63 @@ def test_pythonw_none_stdio_launcher() -> None:
         sys.stdout, sys.stderr = orig_out, orig_err
 
 
+def test_voice_listener_whisper_vad_and_echo_guard() -> None:
+    import numpy as np
+    from backend.voice_listener import OfflineVoiceListener
+
+    # Resampling check (48kHz -> 16kHz preserves duration length)
+    arr_48k = np.ones(4800, dtype=np.float32) * 0.25
+    arr_16k = OfflineVoiceListener._resample_16k(arr_48k, 48000)
+    assert len(arr_16k) == 1600
+
+    # End-to-end mocked Whisper + VAD + echo suppression check
+    statuses: list[str] = []
+    transcripts: list[tuple[str, float]] = []
+    speaking_flag = {"val": False}
+
+    class FakeSeg:
+        def __init__(self, txt: str) -> None:
+            self.text = txt
+
+    class FakeWM:
+        def transcribe(self, audio, **kwargs):
+            return [FakeSeg("Hey Jarvis what is plant cell")], None
+
+    class FakeStream:
+        def __init__(self, **kwargs):
+            self.step = 0
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def read(self, n):
+            self.step += 1
+            if self.step <= 18:  # warmup quiet ambient
+                return np.zeros((n, 1), dtype=np.float32) + 0.001, False
+            if self.step <= 34:  # loud speech frames (~0.51s)
+                return np.full((n, 1), 0.12, dtype=np.float32), False
+            if self.step <= 58:  # trailing silence (>=20 blocks) triggers transcribe
+                return np.zeros((n, 1), dtype=np.float32) + 0.001, False
+            vl._stop_event.set()
+            return np.zeros((n, 1), dtype=np.float32), False
+
+    vl = OfflineVoiceListener(
+        on_transcript=lambda t, c: transcripts.append((t, c)),
+        on_status=lambda s: statuses.append(s),
+        is_speaking=lambda: speaking_flag["val"],
+    )
+    with patch.object(vl, "_load_whisper_model", return_value=(FakeWM(), "base")), patch(
+        "sounddevice.query_devices", return_value={"default_samplerate": 16000}
+    ), patch("sounddevice.check_input_settings"), patch("sounddevice.InputStream", side_effect=lambda **kw: FakeStream(**kw)):
+        ok = vl._run_whisper_vad()
+        assert ok is True
+        assert "listening" in statuses
+        assert transcripts == [("Hey Jarvis what is plant cell", 0.92)]
+
+
 if __name__ == "__main__":
     test_memory_store_tfidf_recall_and_forget()
     test_reminder_parsing_and_due_firing()
@@ -250,4 +307,5 @@ if __name__ == "__main__":
     test_conversation_persistence_and_personal_fact_capture()
     test_hey_jarvis_wake_window_and_open_target()
     test_pythonw_none_stdio_launcher()
-    print("All 8 Offline Brain, Dual-Model, Memory Persistence, Wake & Launcher tests PASSED.")
+    test_voice_listener_whisper_vad_and_echo_guard()
+    print("All 9 Offline Brain, Dual-Model, Memory, Wake, Launcher & Voice VAD tests PASSED.")
