@@ -51,9 +51,17 @@ class MemoryStore:
             self.personalization_path,
             {
                 "user_name": "Sir",
+                "assistant_name": "J.A.R.V.I.S.",
                 "wake_word_only": False,
+                "auto_listen_on_start": True,
                 "brain_mode": "auto",  # "auto" | "offline_only" | "ollama"
                 "ollama_model": "",
+                "everyday_model": "",
+                "heavy_model": "",
+                "ollama_url": "http://127.0.0.1:11434",
+                "tts_voice": "",
+                "tts_rate": 178,
+                "youtube_handle": "@jarvis_ai_spark",
                 "clap_wake": False,
             },
         )
@@ -97,10 +105,17 @@ class MemoryStore:
                     user_text TEXT NOT NULL,
                     assistant_text TEXT NOT NULL,
                     intent TEXT NOT NULL,
-                    created_at TEXT NOT NULL
+                    created_at TEXT NOT NULL,
+                    action TEXT NOT NULL DEFAULT '',
+                    source TEXT NOT NULL DEFAULT 'hud'
                 )
                 """
             )
+            cols = {r[1] for r in conn.execute("PRAGMA table_info(chat_turns)").fetchall()}
+            if "action" not in cols:
+                conn.execute("ALTER TABLE chat_turns ADD COLUMN action TEXT NOT NULL DEFAULT ''")
+            if "source" not in cols:
+                conn.execute("ALTER TABLE chat_turns ADD COLUMN source TEXT NOT NULL DEFAULT 'hud'")
             conn.commit()
 
     def _load_json(self, path: str, default: dict[str, Any]) -> dict[str, Any]:
@@ -216,22 +231,43 @@ class MemoryStore:
         scored.sort(key=lambda x: x[0], reverse=True)
         return [item for _, item in scored[:top_k]]
 
-    def log_turn(self, user_text: str, assistant_text: str, intent: str) -> None:
+    def log_turn(
+        self,
+        user_text: str,
+        assistant_text: str,
+        intent: str,
+        action: str = "",
+        source: str = "hud",
+    ) -> None:
         now_str = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         with self._lock, self._db() as conn:
             conn.execute(
-                "INSERT INTO chat_turns (user_text, assistant_text, intent, created_at) VALUES (?, ?, ?, ?)",
-                (user_text, assistant_text, intent, now_str),
+                "INSERT INTO chat_turns (user_text, assistant_text, intent, created_at, action, source) VALUES (?, ?, ?, ?, ?, ?)",
+                (user_text, assistant_text, intent, now_str, action, source),
             )
             conn.commit()
 
     def recent_turns(self, limit: int = 6) -> list[dict[str, Any]]:
         with self._lock, self._db() as conn:
             rows = conn.execute(
-                "SELECT user_text, assistant_text, intent, created_at FROM chat_turns ORDER BY id DESC LIMIT ?",
+                "SELECT id, user_text, assistant_text, intent, created_at, action, source FROM chat_turns ORDER BY id DESC LIMIT ?",
                 (limit,),
             ).fetchall()
             return [dict(r) for r in reversed(rows)]
+
+    def maybe_capture_personal_fact(self, text: str) -> Optional[dict[str, Any]]:
+        """Passively remember clear personal facts the user shares in conversation."""
+        clean = text.strip()
+        if len(clean) < 10 or len(clean) > 220 or clean.endswith("?"):
+            return None
+        patterns = (
+            r"^(?:i live in|i am from|i work (?:as|at)|i study|i prefer|my birthday is)\s+.+$",
+            r"^my\s+(?:favorite|sister|brother|friend|mom|dad|project|goal|email|college)\s+(?:name\s+)?(?:is|are)\s+.+$",
+        )
+        low = clean.lower()
+        if any(re.match(pat, low) for pat in patterns):
+            return self.add_memory(clean, category="personal")
+        return None
 
     def save_workspace(self, name: str, path: str, app: str = "code") -> dict[str, str]:
         key = name.strip().lower()

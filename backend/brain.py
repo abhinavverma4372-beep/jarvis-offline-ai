@@ -4,6 +4,7 @@ import datetime
 import os
 import re
 import subprocess
+import time
 from typing import Any, Optional
 
 from . import automator, content_generator
@@ -38,6 +39,7 @@ class JarvisBrain:
         self.clap = clap
         self.offline_brain = OfflineBrain(self.memory)
         self.undo_stack: list[dict[str, Any]] = []
+        self.wake_until = 0.0
 
     def _finish(
         self,
@@ -48,10 +50,11 @@ class JarvisBrain:
         speak: bool = True,
         artifact: Optional[dict[str, Any]] = None,
         ui_command: Optional[str] = None,
+        source: str = "hud",
     ) -> dict[str, Any]:
         if speak and reply:
             self.speaker.speak(reply)
-        self.memory.log_turn(user_text, reply, intent)
+        self.memory.log_turn(user_text, reply, intent, action=action, source=source)
         out: dict[str, Any] = {"intent": intent, "reply": reply, "action": action}
         if artifact:
             out["artifact"] = artifact
@@ -104,17 +107,22 @@ class JarvisBrain:
 
     def handle_command(self, raw_text: str, source: str = "hud") -> dict[str, Any]:
         text = raw_text.strip()
-        if (
-            source == "voice"
-            and self.memory.personalization.get("wake_word_only")
-            and "jarvis" not in text.lower()
-        ):
-            return {"intent": "ignored_no_wake", "reply": "", "action": "wake:ignored"}
+        wake_phrase = str(self.memory.personalization.get("assistant_name", "jarvis")).lower().strip(".")
+        has_wake = "jarvis" in text.lower() or (wake_phrase and wake_phrase in text.lower())
+        if source == "voice" and self.memory.personalization.get("wake_word_only"):
+            if not has_wake and time.monotonic() > self.wake_until:
+                return {"intent": "ignored_no_wake", "reply": "", "action": "wake:ignored"}
+            if has_wake:
+                self.wake_until = time.monotonic() + 22.0
 
-        lower = re.sub(r"^(?:hey\s+)?jarvis[\s,:-]*", "", text.lower()).strip()
+        lower = re.sub(r"^(?:hey\s+|hi\s+|hello\s+|ok\s+)?(?:j\.?a\.?r\.?v\.?i\.?s\.?)[,\s:-]*", "", text.lower()).strip()
         if not lower:
+            self.wake_until = time.monotonic() + 22.0
             name = self.memory.personalization.get("user_name", "Sir")
-            return self._finish(text, "wake", f"Yes {name}, I am listening.", "wake")
+            return self._finish(text, "wake", f"Yes {name}, I am listening.", "wake", source=source)
+
+        # Passively capture personal facts stated naturally (restored across sessions)
+        self.memory.maybe_capture_personal_fact(text)
 
         # 0. Emergency Kill Switch / Panic Stop / Undo
         if any(p in lower for p in ("panic stop", "emergency stop", "stop everything", "kill switch")):
@@ -283,32 +291,32 @@ class JarvisBrain:
         if "pdf" in lower and any(k in lower for k in ("generate", "create", "make", "banao", "karo")):
             topic = re.sub(r"\b(?:generate|create|make|a|an|ek|pdf|on|about|ke|upar|pe|karo|banao|jarvis)\b", " ", lower)
             topic = re.sub(r"\s+", " ", topic).strip() or "JARVIS Briefing"
-            ollama_model = self.offline_brain.status().get("active_model")
+            ollama_model, _ = self.offline_brain.select_model_for_prompt(topic, force_heavy=True)
             fname, _ = content_generator.generate_pdf(topic, ollama_model=ollama_model)
             art = {"type": "pdf", "name": fname, "url": f"/api/generated/pdfs/{fname}"}
-            return self._finish(text, "generate_pdf", f"Generated PDF report on {topic.title()} ({fname}).", f"gen:pdf:{fname}", artifact=art)
+            return self._finish(text, "generate_pdf", f"Generated PDF report on {topic.title()} ({fname}).", f"gen:pdf:{fname}", artifact=art, source=source)
 
         if any(k in lower for k in ("ppt", "powerpoint", "presentation", "slides")) and any(w in lower for w in ("generate", "create", "make", "build")):
             topic = re.sub(r"\b(?:generate|create|make|build|a|an|ppt|powerpoint|presentation|slides|on|about|the|topic|of)\b", " ", lower)
             topic = re.sub(r"\s+", " ", topic).strip() or "Artificial Intelligence"
-            ollama_model = self.offline_brain.status().get("active_model")
+            ollama_model, _ = self.offline_brain.select_model_for_prompt(topic, force_heavy=True)
             fname, _ = content_generator.generate_pptx(topic, ollama_model=ollama_model)
             art = {"type": "pptx", "name": fname, "url": f"/api/generated/ppts/{fname}"}
-            return self._finish(text, "generate_pptx", f"Presentation on {topic.title()} generated successfully ({fname}).", f"gen:pptx:{fname}", artifact=art)
+            return self._finish(text, "generate_pptx", f"Presentation on {topic.title()} generated successfully ({fname}).", f"gen:pptx:{fname}", artifact=art, source=source)
 
         if any(k in lower for k in ("generate image", "generate an image", "generate the image", "create image", "draw ")) and "3d" not in lower:
             topic = re.sub(r"^(?:generate|create|make|draw)\s+(?:an?\s+|the\s+)?image\s+(?:of\s+)?", "", lower).strip() or "Iron Man"
             fname, _ = content_generator.generate_image(topic)
             art = {"type": "image", "name": fname, "url": f"/api/generated/images/{fname}"}
-            return self._finish(text, "generate_image", f"Consider it done. Generated visual for {topic}.", f"gen:image:{fname}", artifact=art)
+            return self._finish(text, "generate_image", f"Consider it done. Generated visual for {topic}.", f"gen:image:{fname}", artifact=art, source=source)
 
         if any(k in lower for k in ("calculator", "code", "script", "program", "html")) and any(w in lower for w in ("make", "build", "create", "write", "banao", "generate")):
             open_vs = "vs code" in lower or "vscode" in lower or "open" in lower or "kholo" in lower
-            ollama_model = self.offline_brain.status().get("active_model")
+            ollama_model, _ = self.offline_brain.select_model_for_prompt(text, force_heavy=True)
             fname, _ = content_generator.generate_code_project(text, ollama_model=ollama_model, open_in_vscode=open_vs)
             art = {"type": "code", "name": fname, "url": f"/api/generated/code/{fname}"}
             msg = f"Created {fname} and opened it in VS Code." if open_vs else f"Created {fname} in generated/code/."
-            return self._finish(text, "generate_code", msg, f"gen:code:{fname}", artifact=art)
+            return self._finish(text, "generate_code", msg, f"gen:code:{fname}", artifact=art, source=source)
 
         # 5. Ring Light & Clap Sensor Controls
         if "ring light" in lower or ("lights" in lower and any(w in lower for w in ("turn on", "turn off"))):
@@ -604,6 +612,6 @@ class JarvisBrain:
             )
             return self._finish(text, "help", reply, "help")
 
-        # 12. True 100% Offline Cognitive Brain (Vector Memory + Math/Units/Tools + Local Ollama)
+        # 12. True 100% Offline Cognitive Brain (Vector Memory + Math/Units/Tools + Dual-Model Ollama)
         res = self.offline_brain.think(text)
-        return self._finish(text, res["intent"], res["reply"], res["action"])
+        return self._finish(text, res["intent"], res["reply"], res["action"], source=source)

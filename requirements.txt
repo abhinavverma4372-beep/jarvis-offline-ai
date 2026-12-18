@@ -6,3 +6,4 @@ pyttsx3
 psutil
 sounddevice
 SpeechRecognition
+pywebview

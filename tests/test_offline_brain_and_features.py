@@ -5,9 +5,10 @@ import tempfile
 import time
 from unittest.mock import MagicMock, patch
 
+from backend import automator
 from backend.brain import JarvisBrain
 from backend.memory_store import MemoryStore, ReminderStore, parse_reminder_phrase
-from backend.offline_brain import OfflineBrain, convert_units, safe_eval_math
+from backend.offline_brain import OfflineBrain, convert_units, get_hardware_advisor, safe_eval_math
 from backend.phone_controller import PhoneController
 from backend.ring_light import RingLightOverlay
 from backend.scroller import UniversalScroller
@@ -137,9 +138,89 @@ def test_brain_spark_automations_routing() -> None:
             brain.reminders.stop()
 
 
+def test_dual_model_selection_and_hardware_advisor() -> None:
+    hw = get_hardware_advisor()
+    for key in ("ram_gb", "gpu_name", "vram_gb", "c_free_gb", "d_free_gb", "recommended_everyday", "recommended_heavy"):
+        assert key in hw
+    assert len(hw["recommended_everyday"]) >= 1 and len(hw["recommended_heavy"]) >= 1
+
+    with tempfile.TemporaryDirectory() as tmp:
+        mem = MemoryStore(
+            db_path=os.path.join(tmp, "mem.db"),
+            personalization_path=os.path.join(tmp, "pers.json"),
+            workspaces_path=os.path.join(tmp, "ws.json"),
+        )
+        mem.update_personalization({"everyday_model": "llama3.2:3b", "heavy_model": "qwen2.5-coder:7b"})
+        ob = OfflineBrain(mem)
+        with patch.object(ob, "discover_ollama", return_value=["llama3.2:3b", "qwen2.5-coder:7b"]):
+            m_fast, tier_fast = ob.select_model_for_prompt("hi")
+            assert m_fast == "llama3.2:3b" and tier_fast == "everyday"
+
+            m_heavy, tier_heavy = ob.select_model_for_prompt("explain algorithm architecture in detail")
+            assert m_heavy == "qwen2.5-coder:7b" and tier_heavy == "heavy"
+
+            m_forced, tier_forced = ob.select_model_for_prompt("short prompt", force_heavy=True)
+            assert m_forced == "qwen2.5-coder:7b" and tier_forced == "heavy"
+
+
+def test_conversation_persistence_and_personal_fact_capture() -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        db_p = os.path.join(tmp, "mem.db")
+        pers_p = os.path.join(tmp, "pers.json")
+        ws_p = os.path.join(tmp, "ws.json")
+        mem1 = MemoryStore(db_path=db_p, personalization_path=pers_p, workspaces_path=ws_p)
+        mem1.log_turn("Open YouTube", "Opening YouTube.", "open_target", action="open:youtube", source="voice")
+        assert mem1.maybe_capture_personal_fact("Where do I live?") is None
+        captured = mem1.maybe_capture_personal_fact("I live in Pune")
+        assert captured is not None and captured["category"] == "personal"
+
+        mem2 = MemoryStore(db_path=db_p, personalization_path=pers_p, workspaces_path=ws_p)
+        restored = mem2.recent_turns(limit=5)
+        assert len(restored) == 1
+        assert restored[0]["user_text"] == "Open YouTube"
+        assert restored[0]["action"] == "open:youtube"
+        assert restored[0]["source"] == "voice"
+        assert any("Pune" in m["content"] for m in mem2.list_memories())
+
+
+def test_hey_jarvis_wake_window_and_open_target() -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        brain = _make_brain(tmp)
+        try:
+            brain.memory.update_personalization({"wake_word_only": True})
+            r_ign = brain.handle_command("open youtube", source="voice")
+            assert r_ign["intent"] == "ignored_no_wake"
+
+            r_wake = brain.handle_command("Hey Jarvis", source="voice")
+            assert r_wake["intent"] == "wake"
+            assert brain.wake_until > time.monotonic()
+
+            with patch("backend.automator.webbrowser.open") as m_web:
+                r_follow = brain.handle_command("Open YouTube", source="voice")
+                assert r_follow["intent"] == "open_app"
+                assert "youtube" in r_follow["reply"].lower()
+                m_web.assert_called_with("https://www.youtube.com")
+
+                msg_gpt = automator.open_target("chatgpt")
+                assert "chatgpt" in msg_gpt.lower()
+                m_web.assert_called_with("https://chatgpt.com")
+
+            with patch("backend.automator._scan_start_menu_apps", return_value={"obsidian": r"C:\Apps\Obsidian.lnk"}), patch(
+                "backend.automator.os.startfile"
+            ) as m_start:
+                msg_app = automator.open_target("Obsidian")
+                assert "Obsidian" in msg_app
+                m_start.assert_called_once_with(r"C:\Apps\Obsidian.lnk")
+        finally:
+            brain.reminders.stop()
+
+
 if __name__ == "__main__":
     test_memory_store_tfidf_recall_and_forget()
     test_reminder_parsing_and_due_firing()
     test_offline_math_units_and_brain_grounding()
     test_brain_spark_automations_routing()
-    print("All 4 Offline Brain, Memory, Reminders & Spark Automation tests PASSED.")
+    test_dual_model_selection_and_hardware_advisor()
+    test_conversation_persistence_and_personal_fact_capture()
+    test_hey_jarvis_wake_window_and_open_target()
+    print("All 7 Offline Brain, Dual-Model, Memory Persistence & Wake tests PASSED.")

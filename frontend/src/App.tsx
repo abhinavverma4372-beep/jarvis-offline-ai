@@ -106,14 +106,30 @@ interface PhoneConfig {
   wireless_address: string;
 }
 
+interface HardwareAdvisor {
+  ram_gb: number;
+  gpu_name: string;
+  vram_gb: number;
+  c_free_gb: number;
+  d_free_gb: number;
+  recommended_everyday: string[];
+  recommended_heavy: string[];
+}
+
 interface BrainState {
   brain_mode: "auto" | "offline_only" | "ollama";
   engine: string;
+  ollama_installed?: boolean;
   ollama_available: boolean;
   ollama_models: string[];
+  ollama_url?: string;
   active_model: string | null;
+  everyday_model?: string | null;
+  heavy_model?: string | null;
   memory_count: number;
   user_name: string;
+  assistant_name?: string;
+  hardware?: HardwareAdvisor;
 }
 
 interface RingLightState {
@@ -190,7 +206,13 @@ export function App() {
   const [connected, setConnected] = useState(false);
   const [voiceStatus, setVoiceStatus] = useState("off");
   const [clapStatus, setClapStatus] = useState("off");
-  const [speaker, setSpeaker] = useState({ speaking: false, muted: false });
+  const [speaker, setSpeaker] = useState<{
+    speaking: boolean;
+    muted: boolean;
+    voice_name?: string;
+    rate?: number;
+    available_voices?: string[];
+  }>({ speaking: false, muted: false });
   const [subtitle, setSubtitle] = useState("welcome back");
   const [lastReply, setLastReply] = useState("");
   const [islandBanner, setIslandBanner] = useState("");
@@ -277,6 +299,14 @@ export function App() {
   const [memoryInput, setMemoryInput] = useState("");
   const [reminderInput, setReminderInput] = useState("");
   const [userNameInput, setUserNameInput] = useState("Sir");
+  const [assistantNameInput, setAssistantNameInput] = useState("Jarvis");
+  const [autoListenOnStart, setAutoListenOnStart] = useState(true);
+  const [everydayModelInput, setEverydayModelInput] = useState("");
+  const [heavyModelInput, setHeavyModelInput] = useState("");
+  const [ollamaUrlInput, setOllamaUrlInput] = useState("http://127.0.0.1:11434");
+  const [ttsVoiceInput, setTtsVoiceInput] = useState("");
+  const [ttsRateInput, setTtsRateInput] = useState(178);
+  const [ollamaStartMsg, setOllamaStartMsg] = useState("");
   const [ytHandle, setYtHandle] = useState("@jarvis_ai_spark");
   const [pinInput, setPinInput] = useState("");
   const [contactRows, setContactRows] = useState<[string, string][]>([
@@ -287,6 +317,20 @@ export function App() {
   const [newContactName, setNewContactName] = useState("");
   const [newContactNum, setNewContactNum] = useState("");
   const [configSavedMsg, setConfigSavedMsg] = useState("");
+
+  const syncPersonalization = useCallback((p?: Record<string, unknown>) => {
+    if (!p) return;
+    if (typeof p.user_name === "string") setUserNameInput(p.user_name || "Sir");
+    if (typeof p.assistant_name === "string") setAssistantNameInput(p.assistant_name || "Jarvis");
+    if (p.wake_word_only !== undefined) setWakeWordOnly(Boolean(p.wake_word_only));
+    if (p.auto_listen_on_start !== undefined) setAutoListenOnStart(Boolean(p.auto_listen_on_start));
+    if (typeof p.everyday_model === "string") setEverydayModelInput(p.everyday_model);
+    if (typeof p.heavy_model === "string") setHeavyModelInput(p.heavy_model);
+    if (typeof p.ollama_url === "string") setOllamaUrlInput(p.ollama_url || "http://127.0.0.1:11434");
+    if (typeof p.tts_voice === "string") setTtsVoiceInput(p.tts_voice);
+    if (typeof p.tts_rate === "number") setTtsRateInput(p.tts_rate);
+    if (typeof p.youtube_handle === "string") setYtHandle(p.youtube_handle);
+  }, []);
 
   const flashIsland = useCallback((text: string) => {
     setIslandBanner(text);
@@ -345,14 +389,11 @@ export function App() {
           if (msg.ring_light) setRingLight(msg.ring_light);
           if (msg.clap_status) setClapStatus(msg.clap_status);
           if (msg.brain) setBrain(msg.brain);
-          if (msg.personalization) {
-            setUserNameInput(msg.personalization.user_name || "Sir");
-            setWakeWordOnly(Boolean(msg.personalization.wake_word_only));
-          }
+          if (msg.personalization) syncPersonalization(msg.personalization);
           if (msg.memories) setMemories(msg.memories);
           if (msg.reminders) setReminders(msg.reminders);
           setVoiceStatus(msg.voice_status);
-          setSpeaker(msg.speaker);
+          if (msg.speaker) setSpeaker(msg.speaker);
           setHistory(msg.history || []);
           setScreenshots(msg.screenshots || []);
         } else if (msg.type === "telemetry") {
@@ -362,8 +403,9 @@ export function App() {
           if (msg.ring_light) setRingLight(msg.ring_light);
           if (msg.clap_status) setClapStatus(msg.clap_status);
           if (msg.brain) setBrain(msg.brain);
+          if (msg.personalization) syncPersonalization(msg.personalization);
           setVoiceStatus(msg.voice_status);
-          setSpeaker(msg.speaker);
+          if (msg.speaker) setSpeaker(msg.speaker);
         } else if (msg.type === "scroller") {
           setScroller(msg.scroller);
         } else if (msg.type === "phone") {
@@ -375,7 +417,7 @@ export function App() {
         } else if (msg.type === "voice_status") {
           setVoiceStatus(msg.status);
         } else if (msg.type === "speaker") {
-          setSpeaker({ speaking: msg.speaking, muted: msg.muted });
+          setSpeaker((prev) => ({ ...prev, speaking: msg.speaking, muted: msg.muted }));
         } else if (msg.type === "subtitle") {
           setSubtitle(msg.text);
         } else if (msg.type === "panic") {
@@ -569,10 +611,31 @@ export function App() {
     });
     const d = await r.json();
     if (d.brain) setBrain(d.brain);
-    if (d.personalization) {
-      setUserNameInput(d.personalization.user_name || "Sir");
-      setWakeWordOnly(Boolean(d.personalization.wake_word_only));
+    if (d.personalization) syncPersonalization(d.personalization);
+    if (Array.isArray(d.available_voices)) {
+      setSpeaker((prev) => ({ ...prev, available_voices: d.available_voices }));
     }
+    setConfigSavedMsg("Updated J.A.R.V.I.S. brain & personalization.");
+    window.setTimeout(() => setConfigSavedMsg(""), 2500);
+  }
+
+  async function startLocalOllama() {
+    setOllamaStartMsg("Starting Ollama daemon...");
+    try {
+      const r = await fetch("/api/brain/start_ollama", { method: "POST" });
+      const d = await r.json();
+      if (d.brain) setBrain(d.brain);
+      setOllamaStartMsg(d.message || (d.ok ? "Ollama online." : "Ollama could not start."));
+      flashIsland(d.message || "Ollama checked");
+    } catch {
+      setOllamaStartMsg("Failed to contact backend.");
+    }
+  }
+
+  function copyPullCmd(model: string) {
+    const cmd = `ollama pull ${model}`;
+    navigator.clipboard?.writeText(cmd).catch(() => {});
+    flashIsland(`Copied: ${cmd}`);
   }
 
   async function savePhoneConfig(clearPin = false) {
@@ -836,11 +899,18 @@ export function App() {
 
             <div className="chat-right-orb-meta">
               <div className="mono" style={{ fontSize: 12, color: "#ffd166" }}>
-                {voiceStatus === "listening" ? "Listening..." : connected ? "Core Online" : "Reconnecting..."}
+                {voiceStatus === "listening" ? `Listening ("Hey ${brain.assistant_name || "Jarvis"}")` : connected ? "Core Online" : "Reconnecting..."}
               </div>
               <div className="mono" style={{ fontSize: 11, color: "#94a3b8", marginTop: 4 }}>
-                {brain.active_model ? `Ollama: ${brain.active_model}` : "100% Offline Brain"}
+                {brain.ollama_available
+                  ? `Ollama: ${brain.active_model || brain.everyday_model || "Ready"}`
+                  : "100% Offline Core"}
               </div>
+              {(brain.everyday_model || brain.heavy_model) && (
+                <div className="mono" style={{ fontSize: 10, color: "#64748b", marginTop: 2 }}>
+                  Fast: {brain.everyday_model || "auto"} · Heavy: {brain.heavy_model || "auto"}
+                </div>
+              )}
             </div>
           </main>
         )}
@@ -1122,11 +1192,102 @@ export function App() {
                 </button>
                 <button
                   type="button"
+                  className={`btn-dark ${brain.brain_mode === "ollama" ? "active" : ""}`}
+                  onClick={() => updateBrainConfig({ brain_mode: "ollama" })}
+                >
+                  Force Ollama
+                </button>
+                <button
+                  type="button"
                   className={`btn-dark ${brain.brain_mode === "offline_only" ? "active" : ""}`}
                   onClick={() => updateBrainConfig({ brain_mode: "offline_only" })}
                 >
                   100% Offline Core
                 </button>
+                <button type="button" className="btn-gold" onClick={startLocalOllama}>
+                  <Cpu size={13} /> {brain.ollama_available ? "Refresh Ollama" : "Start Local Ollama"}
+                </button>
+              </div>
+
+              <div className="metric-box" style={{ marginBottom: 10 }}>
+                <div className="mono" style={{ fontSize: 11, color: brain.ollama_available ? "#00f0ff" : "#ffd166", marginBottom: 6 }}>
+                  {brain.ollama_available
+                    ? `Ollama Connected · ${brain.ollama_models.length} model(s): ${brain.ollama_models.join(", ") || "none pulled"}`
+                    : brain.ollama_installed
+                    ? "Ollama installed, daemon stopped. Click 'Start Local Ollama'."
+                    : "Ollama not detected on PATH yet. Install Ollama & pull the models recommended below:"}
+                </div>
+                {ollamaStartMsg && (
+                  <div className="mono" style={{ fontSize: 11, color: "#94a3b8", marginBottom: 6 }}>
+                    {ollamaStartMsg}
+                  </div>
+                )}
+
+                <div className="grid-2" style={{ gap: 8, marginBottom: 8 }}>
+                  <div>
+                    <div className="metric-label">Everyday Fast Model</div>
+                    <select
+                      className="hud-input"
+                      style={{ width: "100%" }}
+                      value={everydayModelInput}
+                      onChange={(e) => {
+                        setEverydayModelInput(e.target.value);
+                        updateBrainConfig({ everyday_model: e.target.value });
+                      }}
+                    >
+                      <option value="">Auto-select installed fast model</option>
+                      {Array.from(
+                        new Set([...(brain.ollama_models || []), ...(brain.hardware?.recommended_everyday || [])])
+                      ).map((m) => (
+                        <option key={`ev-${m}`} value={m}>
+                          {m}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <div className="metric-label">High-Compute Deep Model</div>
+                    <select
+                      className="hud-input"
+                      style={{ width: "100%" }}
+                      value={heavyModelInput}
+                      onChange={(e) => {
+                        setHeavyModelInput(e.target.value);
+                        updateBrainConfig({ heavy_model: e.target.value });
+                      }}
+                    >
+                      <option value="">Auto-select installed heavy model</option>
+                      {Array.from(
+                        new Set([...(brain.ollama_models || []), ...(brain.hardware?.recommended_heavy || [])])
+                      ).map((m) => (
+                        <option key={`hv-${m}`} value={m}>
+                          {m}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                {brain.hardware && (
+                  <div style={{ fontSize: 11, color: "#94a3b8" }}>
+                    <div className="mono" style={{ color: "#cbd5e1", marginBottom: 4 }}>
+                      Hardware Match: {brain.hardware.gpu_name} ({brain.hardware.vram_gb} GB VRAM) · {brain.hardware.ram_gb} GB RAM · Free C:{brain.hardware.c_free_gb}GB / D:{brain.hardware.d_free_gb}GB
+                    </div>
+                    <div className="row-gap">
+                      <span className="mono" style={{ fontSize: 10 }}>Click to copy pull cmd:</span>
+                      {brain.hardware.recommended_everyday.slice(0, 2).map((m) => (
+                        <button key={`pull-ev-${m}`} type="button" className="btn-dark" onClick={() => copyPullCmd(m)}>
+                          Everyday: {m}
+                        </button>
+                      ))}
+                      {brain.hardware.recommended_heavy.slice(0, 2).map((m) => (
+                        <button key={`pull-hv-${m}`} type="button" className="btn-dark" onClick={() => copyPullCmd(m)}>
+                          Heavy: {m}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
 
               <form onSubmit={addMemoryItem} className="row-gap" style={{ marginBottom: 10 }}>
@@ -1411,7 +1572,7 @@ export function App() {
               {/* Personalization & Offline Brain */}
               <div className="metric-box">
                 <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 8 }}>
-                  Personalization &amp; Offline Brain
+                  Personalization, Wake Word &amp; Dual-Model Offline Brain
                 </div>
                 <div className="row-gap" style={{ marginBottom: 8 }}>
                   <input
@@ -1419,26 +1580,139 @@ export function App() {
                     style={{ flex: 1 }}
                     value={userNameInput}
                     onChange={(e) => setUserNameInput(e.target.value)}
-                    placeholder="Preferred name (e.g. Sir, Abhinav)"
+                    placeholder="Your name (e.g. Sir, Amandeep)"
+                  />
+                  <input
+                    className="hud-input"
+                    style={{ width: 150 }}
+                    value={assistantNameInput}
+                    onChange={(e) => setAssistantNameInput(e.target.value)}
+                    placeholder="Wake name (Jarvis)"
                   />
                   <button
                     type="button"
                     className="btn-gold"
-                    onClick={() => updateBrainConfig({ user_name: userNameInput.trim() || "Sir" })}
+                    onClick={() =>
+                      updateBrainConfig({
+                        user_name: userNameInput.trim() || "Sir",
+                        assistant_name: assistantNameInput.trim() || "Jarvis",
+                      })
+                    }
                   >
-                    Save Name
+                    Save Identity
                   </button>
                 </div>
-                <div className="row-gap">
+
+                <div className="row-gap" style={{ marginBottom: 8 }}>
+                  <button
+                    type="button"
+                    className={`btn-dark ${autoListenOnStart ? "active" : ""}`}
+                    onClick={() => updateBrainConfig({ auto_listen_on_start: !autoListenOnStart })}
+                  >
+                    Auto-Listen on Launch: {autoListenOnStart ? "ON" : "OFF"}
+                  </button>
                   <button
                     type="button"
                     className={`btn-dark ${wakeWordOnly ? "active" : ""}`}
                     onClick={() => updateBrainConfig({ wake_word_only: !wakeWordOnly })}
                   >
-                    Wake-Word Guard ("Jarvis"): {wakeWordOnly ? "ON" : "OFF (Always Listen)"}
+                    Wake-Word Guard ("Hey {assistantNameInput || "Jarvis"}"): {wakeWordOnly ? "ON" : "OFF"}
                   </button>
                 </div>
-                <div className="mono" style={{ fontSize: 11, color: "#94a3b8", marginTop: 8 }}>
+
+                <div className="grid-2" style={{ gap: 8, marginBottom: 8 }}>
+                  <div>
+                    <div className="metric-label">Everyday Ollama Model</div>
+                    <input
+                      className="hud-input"
+                      style={{ width: "100%" }}
+                      value={everydayModelInput}
+                      onChange={(e) => setEverydayModelInput(e.target.value)}
+                      placeholder="e.g. qwen2.5:3b or llama3.2:3b"
+                    />
+                  </div>
+                  <div>
+                    <div className="metric-label">High-Compute Ollama Model</div>
+                    <input
+                      className="hud-input"
+                      style={{ width: "100%" }}
+                      value={heavyModelInput}
+                      onChange={(e) => setHeavyModelInput(e.target.value)}
+                      placeholder="e.g. qwen2.5-coder:7b or deepseek-r1:8b"
+                    />
+                  </div>
+                </div>
+
+                <div className="row-gap" style={{ marginBottom: 8 }}>
+                  <input
+                    className="hud-input"
+                    style={{ flex: 1 }}
+                    value={ollamaUrlInput}
+                    onChange={(e) => setOllamaUrlInput(e.target.value)}
+                    placeholder="Ollama URL (http://127.0.0.1:11434)"
+                  />
+                  <button
+                    type="button"
+                    className="btn-gold"
+                    onClick={() =>
+                      updateBrainConfig({
+                        everyday_model: everydayModelInput.trim(),
+                        heavy_model: heavyModelInput.trim(),
+                        ollama_url: ollamaUrlInput.trim() || "http://127.0.0.1:11434",
+                      })
+                    }
+                  >
+                    Save Models
+                  </button>
+                  <button type="button" className="btn-dark" onClick={startLocalOllama}>
+                    Start Ollama
+                  </button>
+                </div>
+
+                <div className="grid-2" style={{ gap: 8, marginBottom: 8 }}>
+                  <div>
+                    <div className="metric-label">Windows SAPI5 Voice</div>
+                    <select
+                      className="hud-input"
+                      style={{ width: "100%" }}
+                      value={ttsVoiceInput}
+                      onChange={(e) => {
+                        setTtsVoiceInput(e.target.value);
+                        updateBrainConfig({ tts_voice: e.target.value });
+                      }}
+                    >
+                      <option value="">Default System Voice</option>
+                      {(speaker.available_voices || []).map((v) => (
+                        <option key={v} value={v}>
+                          {v}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <div className="metric-label">Speech Rate ({ttsRateInput} WPM)</div>
+                    <div className="row-gap">
+                      <input
+                        type="range"
+                        min={120}
+                        max={240}
+                        step={4}
+                        value={ttsRateInput}
+                        onChange={(e) => setTtsRateInput(Number(e.target.value))}
+                        style={{ flex: 1 }}
+                      />
+                      <button
+                        type="button"
+                        className="btn-dark"
+                        onClick={() => updateBrainConfig({ tts_rate: ttsRateInput })}
+                      >
+                        Apply
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="mono" style={{ fontSize: 11, color: "#94a3b8" }}>
                   Engine: {brain.engine} · Ollama Local:{" "}
                   {brain.ollama_available ? brain.ollama_models.join(", ") : "Not running (using built-in Offline Neural Core)"}
                 </div>

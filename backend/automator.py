@@ -59,38 +59,115 @@ def get_telemetry() -> dict[str, Any]:
     }
 
 
+def _scan_start_menu_apps() -> dict[str, str]:
+    """Discover installed Windows Start Menu shortcuts (.lnk) for voice launching."""
+    found: dict[str, str] = {}
+    roots = [
+        os.path.join(os.environ.get("PROGRAMDATA", r"C:\ProgramData"), "Microsoft", "Windows", "Start Menu", "Programs"),
+        os.path.join(os.environ.get("APPDATA", ""), "Microsoft", "Windows", "Start Menu", "Programs"),
+    ]
+    for root in roots:
+        if not os.path.isdir(root):
+            continue
+        for cur, _, files in os.walk(root):
+            for fn in files:
+                if fn.lower().endswith(".lnk"):
+                    name = os.path.splitext(fn)[0].lower().strip()
+                    if name and name not in found:
+                        found[name] = os.path.join(cur, fn)
+    return found
+
+
 def open_target(target: str) -> str:
-    t = target.lower().strip()
+    t = re.sub(r"\b(?:please|the|app|website|site)\b", " ", target.lower()).strip()
+    t = re.sub(r"\s+", " ", t)
     urls = {
         "youtube shorts": "https://www.youtube.com/shorts",
         "shorts": "https://www.youtube.com/shorts",
+        "youtube music": "https://music.youtube.com",
         "youtube": "https://www.youtube.com",
+        "google": "https://www.google.com",
+        "gmail": "https://mail.google.com",
+        "google drive": "https://drive.google.com",
+        "drive": "https://drive.google.com",
+        "google calendar": "https://calendar.google.com",
+        "calendar": "https://calendar.google.com",
         "github": "https://github.com",
+        "chatgpt": "https://chatgpt.com",
+        "claude": "https://claude.ai",
         "instagram": "https://www.instagram.com/reels/",
         "reels": "https://www.instagram.com/reels/",
+        "whatsapp": "https://web.whatsapp.com",
+        "facebook": "https://www.facebook.com",
+        "twitter": "https://x.com",
+        "x": "https://x.com",
+        "reddit": "https://www.reddit.com",
+        "linkedin": "https://www.linkedin.com",
+        "netflix": "https://www.netflix.com",
+        "prime video": "https://www.primevideo.com",
+        "jiohotstar": "https://www.hotstar.com",
+        "hotstar": "https://www.hotstar.com",
+        "amazon": "https://www.amazon.in",
+        "flipkart": "https://www.flipkart.com",
+        "spotify": "https://open.spotify.com",
+        "wikipedia": "https://www.wikipedia.org",
     }
     if t in urls:
         webbrowser.open(urls[t])
-        return f"Opening {t.title()} in your browser."
+        return f"Opening {t.title()}."
+
+    if re.fullmatch(r"[a-z0-9.-]+\.[a-z]{2,}", t):
+        webbrowser.open(f"https://{t}")
+        return f"Opening {t}."
 
     apps = {
         "notepad": ["notepad.exe"],
         "calculator": ["calc.exe"],
         "calc": ["calc.exe"],
+        "paint": ["mspaint.exe"],
         "explorer": ["explorer.exe"],
+        "file explorer": ["explorer.exe"],
         "files": ["explorer.exe"],
-        "terminal": ["cmd.exe"],
+        "terminal": ["wt.exe"],
         "cmd": ["cmd.exe"],
+        "powershell": ["powershell.exe"],
+        "task manager": ["taskmgr.exe"],
+        "settings": ["ms-settings:"],
         "chrome": [r"C:\Program Files\Google\Chrome\Application\chrome.exe"],
+        "edge": ["msedge.exe"],
+        "microsoft edge": ["msedge.exe"],
         "vs code": ["code"],
         "vscode": ["code"],
+        "word": ["winword.exe"],
+        "excel": ["excel.exe"],
+        "powerpoint": ["powerpnt.exe"],
+        "blender": ["blender"],
+        "vlc": ["vlc"],
     }
     if t in apps:
         try:
-            subprocess.Popen(apps[t], shell=True)
+            if apps[t][0].endswith(":"):
+                os.startfile(apps[t][0])
+            else:
+                subprocess.Popen(apps[t], shell=True)
             return f"Launching {t.title()}."
         except Exception as exc:
             return f"Unable to launch {t}: {exc}"
+
+    # Fuzzy match Start Menu installed shortcuts (.lnk)
+    import difflib
+    shortcuts = _scan_start_menu_apps()
+    if t in shortcuts:
+        os.startfile(shortcuts[t])
+        return f"Launching {t.title()}."
+    for s_name, s_path in shortcuts.items():
+        if t in s_name:
+            os.startfile(s_path)
+            return f"Launching {s_name.title()}."
+    close = difflib.get_close_matches(t, list(shortcuts.keys()), n=1, cutoff=0.68)
+    if close:
+        os.startfile(shortcuts[close[0]])
+        return f"Launching {close[0].title()}."
 
     return f"Unknown application target '{target}'."
 

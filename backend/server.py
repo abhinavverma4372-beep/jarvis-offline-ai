@@ -120,6 +120,32 @@ brain = JarvisBrain(
 )
 
 
+def _hydrate_history() -> None:
+    """Restore previous persisted conversations from SQLite memory on startup."""
+    try:
+        turns = memory.recent_turns(limit=40)
+        for idx, t in enumerate(reversed(turns), start=1):
+            ts = str(t.get("created_at", ""))[-8:] or "--:--:--"
+            command_history.append(
+                {
+                    "id": t.get("id", idx),
+                    "time": ts,
+                    "source": t.get("source") or "restored",
+                    "confidence": 1.0,
+                    "input": t["user_text"],
+                    "intent": t["intent"],
+                    "reply": t["assistant_text"],
+                    "action": t.get("action") or f"restored:{t['intent']}",
+                    "artifact": None,
+                }
+            )
+    except Exception:
+        pass
+
+
+_hydrate_history()
+
+
 def record_and_broadcast_command(source: str, user_text: str, result: dict[str, Any], confidence: float = 1.0) -> dict[str, Any]:
     entry = {
         "id": len(command_history) + 1,
@@ -167,6 +193,12 @@ voice = OfflineVoiceListener(on_transcript=on_voice_transcript, on_status=on_voi
 @app.on_event("startup")
 async def on_startup() -> None:
     manager.set_loop(asyncio.get_running_loop())
+    speaker.configure(
+        voice_name=str(memory.personalization.get("tts_voice", "")),
+        rate=int(memory.personalization.get("tts_rate", 178) or 178),
+    )
+    if memory.personalization.get("auto_listen_on_start", True):
+        voice.start()
     if memory.personalization.get("clap_wake"):
         clap.start()
 
@@ -261,9 +293,17 @@ class RingLightBody(BaseModel):
 
 class BrainConfigBody(BaseModel):
     user_name: str | None = None
+    assistant_name: str | None = None
     brain_mode: str | None = None
     ollama_model: str | None = None
+    everyday_model: str | None = None
+    heavy_model: str | None = None
+    ollama_url: str | None = None
     wake_word_only: bool | None = None
+    auto_listen_on_start: bool | None = None
+    tts_voice: str | None = None
+    tts_rate: int | None = None
+    youtube_handle: str | None = None
 
 
 class WindowTileBody(BaseModel):
@@ -289,7 +329,13 @@ def get_state() -> dict[str, Any]:
         "memories": memory.list_memories(limit=30),
         "reminders": reminders.list_reminders(),
         "voice_status": voice.status,
-        "speaker": {"speaking": speaker.speaking, "muted": speaker.muted},
+        "speaker": {
+            "speaking": speaker.speaking,
+            "muted": speaker.muted,
+            "voice_name": speaker.voice_name,
+            "rate": speaker.rate,
+            "available_voices": speaker.available_voices,
+        },
         "history": command_history,
         "screenshots": shots,
     }
@@ -438,7 +484,14 @@ def get_brain_status() -> dict[str, Any]:
         "ok": True,
         "brain": brain.offline_brain.status(),
         "personalization": dict(memory.personalization),
+        "available_voices": speaker.available_voices,
     }
+
+
+@app.post("/api/brain/start_ollama")
+def start_local_ollama() -> dict[str, Any]:
+    ok, msg = brain.offline_brain.start_ollama_daemon()
+    return {"ok": ok, "message": msg, "brain": brain.offline_brain.status()}
 
 
 @app.post("/api/brain")
@@ -446,13 +499,23 @@ def update_brain_config(body: BrainConfigBody) -> dict[str, Any]:
     p = memory.update_personalization(
         {
             "user_name": body.user_name,
+            "assistant_name": body.assistant_name,
             "brain_mode": body.brain_mode,
             "ollama_model": body.ollama_model,
+            "everyday_model": body.everyday_model,
+            "heavy_model": body.heavy_model,
+            "ollama_url": body.ollama_url,
             "wake_word_only": body.wake_word_only,
+            "auto_listen_on_start": body.auto_listen_on_start,
+            "tts_voice": body.tts_voice,
+            "tts_rate": body.tts_rate,
+            "youtube_handle": body.youtube_handle,
         }
     )
+    if body.tts_voice is not None or body.tts_rate is not None:
+        speaker.configure(voice_name=body.tts_voice, rate=body.tts_rate)
     st = brain.offline_brain.status()
-    return {"ok": True, "brain": st, "personalization": p}
+    return {"ok": True, "brain": st, "personalization": p, "available_voices": speaker.available_voices}
 
 
 @app.get("/api/memory")

@@ -1,4 +1,4 @@
-"""100% Offline Cognitive Brain with SQLite Vector Memory, Safe Math/Tool Engine & Local Ollama Discovery."""
+"""100% Offline Cognitive Brain with Dual-Model Ollama Routing, SQLite Vector Memory & Hardware Advisor."""
 
 from __future__ import annotations
 
@@ -11,10 +11,14 @@ import os
 import random
 import re
 import secrets
+import shutil
 import string
+import subprocess
 import time
 import urllib.request
 from typing import Any, Optional
+
+import psutil
 
 from .memory_store import MemoryStore
 
@@ -42,6 +46,94 @@ _SAFE_FUNCS = {
     "pi": math.pi,
     "e": math.e,
 }
+
+_HEAVY_KEYWORDS = (
+    "explain in detail",
+    "deep",
+    "analyze",
+    "architecture",
+    "algorithm",
+    "debug",
+    "refactor",
+    "write code",
+    "write a program",
+    "compare",
+    "step by step",
+    "why does",
+    "how does",
+    "solve",
+    "prove",
+    "design",
+    "high model",
+    "think deep",
+)
+
+
+def find_ollama_bin() -> Optional[str]:
+    found = shutil.which("ollama")
+    if found:
+        return found
+    local_app = os.environ.get("LOCALAPPDATA", "")
+    candidates = [
+        os.path.join(local_app, "Programs", "Ollama", "ollama.exe"),
+        r"C:\Program Files\Ollama\ollama.exe",
+    ]
+    for p in candidates:
+        if p and os.path.isfile(p):
+            return p
+    return None
+
+
+def get_hardware_advisor() -> dict[str, Any]:
+    """Recommend exact Everyday & High-Compute local Llama/Qwen models for this laptop's RAM & GPU."""
+    vm = psutil.virtual_memory()
+    ram_gb = round(vm.total / (1024**3), 1)
+    gpu_name = "Integrated / CPU"
+    vram_gb = 0.0
+    try:
+        ps = "Get-CimInstance Win32_VideoController | Select-Object Name,AdapterRAM | ConvertTo-Json -Compress"
+        proc = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", ps],
+            capture_output=True,
+            text=True,
+            timeout=3.0,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        if proc.returncode == 0 and proc.stdout.strip():
+            raw = json.loads(proc.stdout.strip())
+            gpus = raw if isinstance(raw, list) else [raw]
+            for g in gpus:
+                name = str(g.get("Name", ""))
+                ram_val = float(g.get("AdapterRAM") or 0) / (1024**3)
+                if "nvidia" in name.lower() or "amd" in name.lower() or ram_val > vram_gb:
+                    gpu_name = name
+                    vram_gb = round(ram_val, 1)
+    except Exception:
+        pass
+
+    c_free = round(psutil.disk_usage("C:\\").free / (1024**3), 1)
+    d_free = round(psutil.disk_usage("D:\\").free / (1024**3), 1) if os.path.exists("D:\\") else 0.0
+
+    # Tailored to user's actual 16 GB RAM + 4 GB VRAM GPU (or general PC)
+    if ram_gb >= 30 and vram_gb >= 8:
+        everyday = "llama3.2:3b"
+        heavy = "qwen2.5:14b"
+    elif ram_gb >= 14:
+        everyday = "qwen2.5:3b"
+        heavy = "qwen2.5-coder:7b"
+    else:
+        everyday = "qwen2.5:1.5b"
+        heavy = "llama3.2:3b"
+
+    return {
+        "ram_gb": ram_gb,
+        "gpu_name": gpu_name,
+        "vram_gb": vram_gb,
+        "c_free_gb": c_free,
+        "d_free_gb": d_free,
+        "recommended_everyday": [everyday, "llama3.2:3b", "gemma2:2b"],
+        "recommended_heavy": [heavy, "deepseek-r1:8b", "llama3.1:8b"],
+    }
 
 
 def safe_eval_math(expr: str) -> Optional[float]:
@@ -136,20 +228,25 @@ def convert_units(text: str) -> Optional[str]:
 
 
 class OfflineBrain:
-    """Offline reasoning brain combining SQLite Vector Memory, deterministic tools & local Ollama."""
+    """Offline reasoning brain with Dual-Model Ollama Routing (Everyday + High-Compute) & SQLite Vector Memory."""
 
     def __init__(self, memory: MemoryStore) -> None:
         self.memory = memory
         self._ollama_models: list[str] = []
         self._last_ollama_probe = 0.0
+        self._hw_cache: Optional[dict[str, Any]] = None
+
+    def _base_url(self) -> str:
+        url = str(self.memory.personalization.get("ollama_url", "http://127.0.0.1:11434")).strip().rstrip("/")
+        return url or "http://127.0.0.1:11434"
 
     def discover_ollama(self, force: bool = False) -> list[str]:
         now = time.monotonic()
-        if not force and (now - self._last_ollama_probe) < 15.0:
+        if not force and (now - self._last_ollama_probe) < 10.0:
             return self._ollama_models
         self._last_ollama_probe = now
         try:
-            req = urllib.request.Request("http://127.0.0.1:11434/api/tags", method="GET")
+            req = urllib.request.Request(f"{self._base_url()}/api/tags", method="GET")
             with urllib.request.urlopen(req, timeout=0.6) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
                 models = [str(m.get("name", "")) for m in data.get("models", []) if m.get("name")]
@@ -159,50 +256,93 @@ class OfflineBrain:
             self._ollama_models = []
             return []
 
-    def _pick_ollama_model(self) -> Optional[str]:
+    def start_ollama_daemon(self) -> tuple[bool, str]:
+        if self.discover_ollama(force=True):
+            return True, f"Ollama is already running ({len(self._ollama_models)} model(s) ready)."
+        bin_path = find_ollama_bin()
+        if not bin_path:
+            return False, "Ollama is not installed yet. Install Ollama or pull a model first."
+        try:
+            subprocess.Popen(
+                [bin_path, "serve"],
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            for _ in range(8):
+                time.sleep(0.4)
+                if self.discover_ollama(force=True):
+                    return True, f"Started Ollama server ({len(self._ollama_models)} model(s) loaded)."
+            return False, "Started Ollama process, still warming up. Retry in a few seconds."
+        except Exception as exc:
+            return False, f"Failed to start Ollama: {exc}"
+
+    def _model_size_hint(self, model_name: str) -> float:
+        m = re.search(r":(\d+(?:\.\d+)?)b", model_name.lower())
+        return float(m.group(1)) if m else 3.0
+
+    def _pick_models(self) -> tuple[Optional[str], Optional[str]]:
+        """Return (everyday_model, heavy_model) from installed Ollama models."""
         models = self.discover_ollama()
         if not models:
-            return None
-        preferred = str(self.memory.personalization.get("ollama_model", "")).strip()
-        if preferred and preferred in models:
-            return preferred
-        for hint in ("llama3.2", "qwen2.5", "phi3", "mistral", "gemma", "llama3"):
-            for m in models:
-                if hint in m.lower():
-                    return m
-        return models[0]
+            return None, None
+
+        ev_pref = str(self.memory.personalization.get("everyday_model", "") or self.memory.personalization.get("ollama_model", "")).strip()
+        hv_pref = str(self.memory.personalization.get("heavy_model", "")).strip()
+
+        by_size = sorted(models, key=self._model_size_hint)
+        everyday = ev_pref if ev_pref in models else by_size[0]
+        heavy = hv_pref if hv_pref in models else by_size[-1]
+        return everyday, heavy
+
+    def select_model_for_prompt(self, prompt: str, force_heavy: bool = False) -> tuple[Optional[str], str]:
+        everyday, heavy = self._pick_models()
+        if not everyday:
+            return None, "offline"
+        low = prompt.lower()
+        is_heavy = force_heavy or len(prompt) > 130 or any(k in low for k in _HEAVY_KEYWORDS)
+        if is_heavy and heavy:
+            return heavy, "heavy"
+        return everyday, "everyday"
 
     def _query_ollama(self, prompt: str, recalled: list[dict[str, Any]], model: str) -> Optional[str]:
         user_name = self.memory.personalization.get("user_name", "Sir")
+        assistant_name = self.memory.personalization.get("assistant_name", "J.A.R.V.I.S.")
         mem_block = "\n".join(f"- {m['content']}" for m in recalled) if recalled else "None yet."
-        recent = self.memory.recent_turns(limit=4)
-        hist_block = "\n".join(f"User: {t['user_text']}\nJARVIS: {t['assistant_text']}" for t in recent)
+        recent = self.memory.recent_turns(limit=5)
+        hist_block = "\n".join(f"User: {t['user_text']}\n{assistant_name}: {t['assistant_text']}" for t in recent)
 
         system_prompt = (
-            f"You are J.A.R.V.I.S. V6.5, an intelligent 100% offline AI desktop and Android phone assistant. "
-            f"Address the user respectfully (e.g. {user_name}) in 1-3 crisp, natural sentences.\n"
-            f"Relevant Long-Term Memories:\n{mem_block}\n"
+            f"You are {assistant_name}, a 100% offline desktop and Android phone AI OS. "
+            f"Address the user respectfully as {user_name}. Be concise, smart, and helpful.\n"
+            f"Remembered User Facts:\n{mem_block}"
         )
-        if hist_block:
-            system_prompt += f"Recent Conversation:\n{hist_block}\n"
+        messages = [{"role": "system", "content": system_prompt}]
+        for t in recent:
+            messages.append({"role": "user", "content": t["user_text"]})
+            messages.append({"role": "assistant", "content": t["assistant_text"]})
+        messages.append({"role": "user", "content": prompt})
 
         try:
             payload = json.dumps(
                 {
                     "model": model,
-                    "prompt": f"{system_prompt}\nUser: {prompt}\nJARVIS:",
+                    "messages": messages,
                     "stream": False,
                 }
             ).encode("utf-8")
             req = urllib.request.Request(
-                "http://127.0.0.1:11434/api/generate",
+                f"{self._base_url()}/api/chat",
                 data=payload,
                 headers={"Content-Type": "application/json"},
                 method="POST",
             )
-            with urllib.request.urlopen(req, timeout=8.0) as resp:
+            with urllib.request.urlopen(req, timeout=22.0) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
-                txt = str(data.get("response", "")).strip()
+                msg = data.get("message", {}) if isinstance(data, dict) else {}
+                txt = str(msg.get("content", "") or data.get("response", "")).strip()
+                # Strip <think>...</think> reasoning tags if a reasoning model (DeepSeek-R1/Qwen3) outputs them
+                txt = re.sub(r"<think>.*?</think>", "", txt, flags=re.S).strip()
                 return txt or None
         except Exception:
             return None
@@ -210,23 +350,32 @@ class OfflineBrain:
     def status(self) -> dict[str, Any]:
         mode = str(self.memory.personalization.get("brain_mode", "auto"))
         models = self.discover_ollama()
-        active_model = self._pick_ollama_model() if mode != "offline_only" else None
+        everyday, heavy = self._pick_models() if mode != "offline_only" else (None, None)
+        if self._hw_cache is None:
+            self._hw_cache = get_hardware_advisor()
         return {
             "brain_mode": mode,
-            "engine": f"local_ollama:{active_model}" if active_model else "offline_neural_core",
+            "engine": f"local_ollama:{everyday}" if everyday else "offline_neural_core",
+            "ollama_installed": bool(find_ollama_bin()),
             "ollama_available": bool(models),
             "ollama_models": models,
-            "active_model": active_model,
+            "ollama_url": self._base_url(),
+            "active_model": everyday,
+            "everyday_model": everyday,
+            "heavy_model": heavy,
             "memory_count": len(self.memory.list_memories(limit=500)),
             "user_name": self.memory.personalization.get("user_name", "Sir"),
+            "assistant_name": self.memory.personalization.get("assistant_name", "J.A.R.V.I.S."),
+            "hardware": self._hw_cache,
         }
 
     def think(self, text: str) -> dict[str, str]:
-        """Process general reasoning, memory, math, tools, or local Ollama queries 100% offline."""
+        """Process general reasoning, memory, math, tools, or dual-model local Ollama queries 100% offline."""
         low = text.lower().strip()
         user_name = str(self.memory.personalization.get("user_name", "Sir"))
+        assistant_name = str(self.memory.personalization.get("assistant_name", "J.A.R.V.I.S."))
 
-        # 1. Personalized greetings & identity
+        # 1. Greetings & Identity
         if re.fullmatch(r"(?:hi|hello|hey|yo|good morning|good afternoon|good evening|namaste)(?:\s+jarvis)?[.!]*", low):
             hr = datetime.datetime.now().hour
             tod = "Good morning" if hr < 12 else ("Good afternoon" if hr < 17 else "Good evening")
@@ -240,21 +389,21 @@ class OfflineBrain:
             st = self.status()
             return {
                 "intent": "status_chat",
-                "reply": f"Operating at peak efficiency offline, {user_name}. Local memory holds {st['memory_count']} entries.",
+                "reply": f"Operating offline via {st['engine']}, {user_name}. Long-term memory holds {st['memory_count']} entries.",
                 "action": "brain:online",
             }
 
         if any(p in low for p in ("who are you", "what are you", "what is your name")):
             return {
                 "intent": "identity",
-                "reply": "I am J.A.R.V.I.S. V6.5, your 100% offline cognitive OS for desktop automation, phone control, and hands-free workflows.",
+                "reply": f"I am {assistant_name}, your 100% offline AI operating system for voice desktop control, phone automation, and local reasoning.",
                 "action": "brain:identity",
             }
 
         if "what is my name" in low or "who am i" in low:
             return {
                 "intent": "recall_name",
-                "reply": f"You are {user_name}, and I have your profile stored locally.",
+                "reply": f"You are {user_name}, and your preferences are restored locally across every session.",
                 "action": "memory:profile",
             }
 
@@ -268,15 +417,11 @@ class OfflineBrain:
             fmt = f"{int(math_ans)}" if math_ans.is_integer() else f"{math_ans:,.4f}".rstrip("0").rstrip(".")
             return {"intent": "math_eval", "reply": f"The result is {fmt}.", "action": "brain:math"}
 
-        # 3. Offline Utilities (Password, Coin, Dice)
+        # 3. Offline Utilities
         if "password" in low and any(w in low for w in ("generate", "create", "make", "give")):
             alphabet = string.ascii_letters + string.digits + "!@#$%^&*"
             pwd = "".join(secrets.choice(alphabet) for _ in range(14))
-            return {
-                "intent": "password_gen",
-                "reply": f"Generated offline 14-character password: {pwd}",
-                "action": "brain:password",
-            }
+            return {"intent": "password_gen", "reply": f"Generated 14-character password: {pwd}", "action": "brain:password"}
 
         if "flip a coin" in low or "toss a coin" in low:
             return {"intent": "coin_flip", "reply": f"It landed on {random.choice(['Heads', 'Tails'])}.", "action": "brain:coin"}
@@ -284,20 +429,20 @@ class OfflineBrain:
         if "roll a dice" in low or "roll a die" in low:
             return {"intent": "dice_roll", "reply": f"You rolled a {random.randint(1, 6)}.", "action": "brain:dice"}
 
-        # 4. Semantic TF-IDF Memory Recall (works completely offline)
-        recalled = self.memory.search_memories(text, top_k=3)
+        # 4. Semantic TF-IDF Memory Recall + Dual-Model Ollama Routing
+        recalled = self.memory.search_memories(text, top_k=4)
         mode = str(self.memory.personalization.get("brain_mode", "auto"))
 
         if mode != "offline_only":
-            model = self._pick_ollama_model()
+            model, tier = self.select_model_for_prompt(text)
             if model:
                 llm_reply = self._query_ollama(text, recalled, model)
                 if llm_reply:
-                    return {"intent": "ollama_chat", "reply": llm_reply, "action": f"ollama:{model}"}
+                    return {"intent": "ollama_chat", "reply": llm_reply, "action": f"ollama:{tier}:{model}"}
 
-        # 5. Grounded offline response from Vector Memory or built-in offline reasoning
+        # 5. Grounded offline response from SQLite Vector Memory
         if recalled and any(
-            w in low for w in ("remember", "recall", "who is", "what is", "where is", "when is", "my ", "did i", "tell me")
+            w in low for w in ("remember", "recall", "who is", "what is", "where is", "when is", "my ", "did i", "tell me", "live", "favorite")
         ):
             top = recalled[0]
             return {
@@ -309,15 +454,15 @@ class OfflineBrain:
         if recalled:
             return {
                 "intent": "offline_grounded",
-                "reply": f"Recalling your note: '{recalled[0]['content']}'. Ask me to remember facts, set reminders, calculate, tile windows, or control your phone.",
+                "reply": f"Recalling your stored context: '{recalled[0]['content']}'. Pull a local Ollama model (like qwen2.5:3b) in Settings to unlock full conversational LLM answers offline.",
                 "action": "brain:memory_grounded",
             }
 
         return {
             "intent": "offline_fallback",
             "reply": (
-                f"Noted offline, {user_name}. I can unlock or call on your phone, toggle the ring light, tile windows, "
-                f"remember facts, set reminders, solve math, or connect to a local Ollama model whenever running."
+                f"Standing by offline, {user_name}. Connect your local Ollama models (e.g. qwen2.5:3b for everyday & qwen2.5-coder:7b for heavy tasks) "
+                f"in Settings -> Offline Brain for full local LLM answers."
             ),
             "action": "brain:offline_core",
         }
