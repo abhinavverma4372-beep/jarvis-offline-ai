@@ -215,6 +215,32 @@ def test_hey_jarvis_wake_window_and_open_target() -> None:
             brain.reminders.stop()
 
 
+def test_pythonw_none_stdio_launcher() -> None:
+    import sys
+    import uvicorn
+    import run_jarvis
+
+    orig_out, orig_err = sys.stdout, sys.stderr
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            orig_log = run_jarvis.LOG_PATH
+            run_jarvis.LOG_PATH = os.path.join(tmp, "jarvis_test.log")
+            try:
+                sys.stdout = None
+                sys.stderr = None
+                run_jarvis._ensure_stdio()
+                assert sys.stdout is not None and sys.stderr is not None
+                cfg = uvicorn.Config(run_jarvis.app, host="127.0.0.1", port=18766, log_level="warning", use_colors=False)
+                cfg.configure_logging()
+            finally:
+                for stream in (sys.stdout, sys.stderr):
+                    if stream not in (orig_out, orig_err, None):
+                        stream.close()
+                run_jarvis.LOG_PATH = orig_log
+    finally:
+        sys.stdout, sys.stderr = orig_out, orig_err
+
+
 if __name__ == "__main__":
     test_memory_store_tfidf_recall_and_forget()
     test_reminder_parsing_and_due_firing()
@@ -223,4 +249,5 @@ if __name__ == "__main__":
     test_dual_model_selection_and_hardware_advisor()
     test_conversation_persistence_and_personal_fact_capture()
     test_hey_jarvis_wake_window_and_open_target()
-    print("All 7 Offline Brain, Dual-Model, Memory Persistence & Wake tests PASSED.")
+    test_pythonw_none_stdio_launcher()
+    print("All 8 Offline Brain, Dual-Model, Memory Persistence, Wake & Launcher tests PASSED.")
