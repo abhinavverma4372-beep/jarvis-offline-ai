@@ -378,7 +378,8 @@ function createFresnelHologramMaterial(hexColor: number, uniforms: { uTime: { va
       void main() {
         vec4 worldPos = modelMatrix * vec4(position, 1.0);
         vPosWorld = worldPos.xyz;
-        vNormalWorld = normalize(mat3(modelMatrix) * normal);
+        vec3 wn = mat3(modelMatrix) * normal;
+        vNormalWorld = length(wn) > 0.00001 ? normalize(wn) : vec3(0.0, 1.0, 0.0);
         gl_Position = projectionMatrix * viewMatrix * worldPos;
       }
     `,
@@ -389,19 +390,22 @@ function createFresnelHologramMaterial(hexColor: number, uniforms: { uTime: { va
       varying vec3 vNormalWorld;
       varying vec3 vPosWorld;
       void main() {
-        vec3 viewDir = normalize(cameraPosition - vPosWorld);
-        float fresnel = pow(1.0 - abs(dot(viewDir, normalize(vNormalWorld))), 2.1);
-        float scanlines = 0.72 + 0.28 * sin(vPosWorld.y * 38.0 - uTime * 6.5);
-        float beam = exp(-abs(vPosWorld.y - uScanY) * 8.5) * 0.9;
-        float alpha = clamp(0.14 + fresnel * 0.85 + beam, 0.12, 0.96);
-        vec3 finalCol = uColor * (0.75 + fresnel * 1.35 + beam) * scanlines;
+        vec3 vDiff = cameraPosition - vPosWorld;
+        vec3 viewDir = length(vDiff) > 0.00001 ? normalize(vDiff) : vec3(0.0, 0.0, 1.0);
+        vec3 n = length(vNormalWorld) > 0.00001 ? normalize(vNormalWorld) : vec3(0.0, 1.0, 0.0);
+        float ndotv = clamp(abs(dot(viewDir, n)), 0.0, 0.9999);
+        float fresnel = pow(1.0 - ndotv, 2.2);
+        float scanlines = 0.78 + 0.22 * sin(vPosWorld.y * 42.0 - uTime * 6.0);
+        float beam = exp(-abs(vPosWorld.y - uScanY) * 9.0) * 0.45;
+        float alpha = clamp(0.11 + fresnel * 0.58 + beam, 0.09, 0.86);
+        vec3 finalCol = uColor * (0.46 + fresnel * 0.78 + beam * 0.55) * scanlines;
         gl_FragColor = vec4(finalCol, alpha);
       }
     `,
     transparent: true,
     depthWrite: false,
     side: THREE.DoubleSide,
-    blending: THREE.AdditiveBlending,
+    blending: THREE.NormalBlending,
   });
 }
 
@@ -460,17 +464,18 @@ export function Viewport3DModal({ modelName, speaking = false, onClose }: Viewpo
     const h = 400;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
 
-    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, preserveDrawingBuffer: true });
     renderer.setPixelRatio(dpr);
     renderer.setSize(w, h);
+    renderer.setClearColor(0x020916, 1);
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.24;
+    renderer.toneMappingExposure = 1.04;
     box.innerHTML = "";
     box.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(42, w / h, 0.1, 100);
-    camera.position.set(0.65, 0.42, 4.65);
+    camera.position.set(0.9, 0.55, 5.45);
 
     let composer: EffectComposer | null = null;
     let bloomPass: UnrealBloomPass | null = null;
@@ -479,7 +484,7 @@ export function Viewport3DModal({ modelName, speaking = false, onClose }: Viewpo
       composer.setPixelRatio(dpr);
       composer.setSize(w, h);
       composer.addPass(new RenderPass(scene, camera));
-      bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.72, 0.55, 0.25);
+      bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.32, 0.2, 0.68);
       composer.addPass(bloomPass);
       composer.addPass(new OutputPass());
     } catch {
@@ -488,18 +493,19 @@ export function Viewport3DModal({ modelName, speaking = false, onClose }: Viewpo
     }
 
     const controls = new OrbitControls(camera, renderer.domElement);
+    controls.target.set(0, 0.22, 0);
     controls.enableDamping = true;
     controls.dampingFactor = 0.08;
     controls.autoRotate = true;
     controls.autoRotateSpeed = 2.0;
 
-    scene.add(new THREE.AmbientLight(0xdbeafe, 0.8));
-    const keyLight = new THREE.DirectionalLight(0xfff1d6, 2.5);
+    scene.add(new THREE.AmbientLight(0xf1f5f9, 0.92));
+    const keyLight = new THREE.DirectionalLight(0xffffff, 2.2);
     keyLight.position.set(3, 5, 4);
-    const rimLight = new THREE.DirectionalLight(0xffd000, 1.8);
+    const rimLight = new THREE.DirectionalLight(0xffb703, 1.0);
     rimLight.position.set(-4, 2, -3);
-    const reactorLight = new THREE.PointLight(0x00f0ff, 2.2, 6);
-    reactorLight.position.set(0, 0.8, 1.2);
+    const reactorLight = new THREE.PointLight(0x38bdf8, 0.85, 7);
+    reactorLight.position.set(0, 0.9, 1.6);
     scene.add(keyLight, rimLight, reactorLight);
 
     // Holographic Emitter Pedestal & Calibrated Rings
@@ -622,7 +628,7 @@ export function Viewport3DModal({ modelName, speaking = false, onClose }: Viewpo
       posAttr.needsUpdate = true;
 
       if (bloomPass) {
-        bloomPass.strength = mode === "armor" ? (spk ? 0.78 : 0.48) : spk ? 1.28 : 0.92;
+        bloomPass.strength = mode === "armor" ? (spk ? 0.34 : 0.22) : spk ? 0.48 : 0.34;
       }
 
       if (composer) {
@@ -667,10 +673,9 @@ export function Viewport3DModal({ modelName, speaking = false, onClose }: Viewpo
         : null;
 
     const edgeMat = new THREE.LineBasicMaterial({
-      color: mode === "cyan_holo" ? 0x67e8f9 : 0xfff3b0,
+      color: mode === "cyan_holo" ? 0x67e8f9 : 0xffe484,
       transparent: true,
-      opacity: 0.58,
-      blending: THREE.AdditiveBlending,
+      opacity: 0.42,
     });
 
     ctx.modelGroup.traverse((obj) => {
@@ -704,13 +709,20 @@ export function Viewport3DModal({ modelName, speaking = false, onClose }: Viewpo
         }
         const root = gltf.scene;
         const b = new THREE.Box3().setFromObject(root);
-        const sz = b.getSize(new THREE.Vector3()).length() || 1;
-        const center = b.getCenter(new THREE.Vector3());
-        root.position.sub(center);
-        root.scale.setScalar(2.85 / sz);
+        if (!b.isEmpty()) {
+          const szVec = b.getSize(new THREE.Vector3());
+          const maxDim = Math.max(szVec.x, szVec.y, szVec.z) || 1;
+          const center = b.getCenter(new THREE.Vector3());
+          const scale = 2.65 / maxDim;
+          root.scale.setScalar(scale);
+          root.position.set(-center.x * scale, 0.16 - center.y * scale, -center.z * scale);
+        }
         root.traverse((obj) => {
           if ((obj as THREE.Mesh).isMesh) {
             const m = obj as THREE.Mesh;
+            if (!m.geometry.attributes.normal) {
+              m.geometry.computeVertexNormals();
+            }
             ctx.originalMats.set(m, m.material);
           }
         });
@@ -890,8 +902,9 @@ export function Viewport3DModal({ modelName, speaking = false, onClose }: Viewpo
                 onClick={() => {
                   const ctx = sceneRef.current;
                   if (ctx) {
-                    ctx.camera.position.set(0.65, 0.42, 4.65);
-                    ctx.controls.reset();
+                    ctx.camera.position.set(0.9, 0.55, 5.45);
+                    ctx.controls.target.set(0, 0.22, 0);
+                    ctx.controls.update();
                   }
                 }}
               >

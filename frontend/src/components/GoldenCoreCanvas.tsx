@@ -70,6 +70,7 @@ export function GoldenCoreCanvas({
     const renderer = new THREE.WebGLRenderer({
       antialias: true,
       alpha: false,
+      preserveDrawingBuffer: true,
       powerPreference: "high-performance",
     });
     renderer.setPixelRatio(dpr);
@@ -392,7 +393,7 @@ export function GoldenCoreCanvas({
       const theta = (i / rayCount) * Math.PI * 2 + (Math.random() - 0.5) * 0.22;
       const phi = Math.PI * 0.5 + (Math.random() - 0.5) * 1.1;
       rayDirs.push(new THREE.Vector3(Math.sin(phi) * Math.cos(theta), Math.cos(phi), Math.sin(phi) * Math.sin(theta)).normalize());
-      rayLens.push(1.55 + Math.random() * 1.25);
+      rayLens.push(1.38 + Math.random() * 0.68);
 
       rayColors[i * 6] = 1.0;
       rayColors[i * 6 + 1] = 0.88;
@@ -561,7 +562,7 @@ export function GoldenCoreCanvas({
       for (let i = 0; i < rayCount; i++) {
         const d = rayDirs[i];
         const pulse = 0.72 + 0.28 * Math.sin(t * (3.2 + speakMix * 9.5) + i * 1.13);
-        const len = rayLens[i] * (0.72 + speakMix * (0.75 + 0.3 * vocalWave) + listenMix * 0.2) * pulse;
+        const len = Math.min(2.65, rayLens[i] * (0.72 + speakMix * (0.55 + 0.22 * vocalWave) + listenMix * 0.14) * pulse);
         rArr[i * 6] = 0;
         rArr[i * 6 + 1] = 0;
         rArr[i * 6 + 2] = 0;
