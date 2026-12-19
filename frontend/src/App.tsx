@@ -675,10 +675,6 @@ export function App() {
       ? `Auto-Scroll Active (${scroller.scrolls_count} scrolled)`
       : ringLight.active
       ? `Ring Light ${Math.round(ringLight.brightness * 100)}%`
-      : speaker.speaking
-      ? "Speaking..."
-      : voiceStatus === "listening"
-      ? "Listening..."
       : "");
 
   return (
@@ -848,11 +844,8 @@ export function App() {
                 ) : (
                   history.map((item) => (
                     <div key={item.id} className="chat-msg-block">
-                      <div className="chat-meta">
-                        <span className="chat-speaker-user">
-                          {brain.user_name}: {item.input}
-                        </span>
-                        <span className="tag mono">{item.action}</span>
+                      <div className="chat-speaker-user">
+                        {brain.user_name}: {item.input}
                       </div>
                       <div className="chat-speaker-jarvis">Jarvis: {item.reply}</div>
                       {item.artifact && (

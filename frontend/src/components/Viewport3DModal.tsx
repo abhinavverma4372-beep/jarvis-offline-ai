@@ -1,6 +1,7 @@
 import { ChangeEvent, FormEvent, useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
@@ -394,11 +395,11 @@ function createFresnelHologramMaterial(hexColor: number, uniforms: { uTime: { va
         vec3 viewDir = length(vDiff) > 0.00001 ? normalize(vDiff) : vec3(0.0, 0.0, 1.0);
         vec3 n = length(vNormalWorld) > 0.00001 ? normalize(vNormalWorld) : vec3(0.0, 1.0, 0.0);
         float ndotv = clamp(abs(dot(viewDir, n)), 0.0, 0.9999);
-        float fresnel = pow(1.0 - ndotv, 2.2);
-        float scanlines = 0.78 + 0.22 * sin(vPosWorld.y * 42.0 - uTime * 6.0);
-        float beam = exp(-abs(vPosWorld.y - uScanY) * 9.0) * 0.45;
-        float alpha = clamp(0.11 + fresnel * 0.58 + beam, 0.09, 0.86);
-        vec3 finalCol = uColor * (0.46 + fresnel * 0.78 + beam * 0.55) * scanlines;
+        float fresnel = pow(1.0 - ndotv, 1.85);
+        float scanlines = 0.86 + 0.14 * sin(vPosWorld.y * 68.0 - uTime * 5.2);
+        float beam = exp(-abs(vPosWorld.y - uScanY) * 8.5) * 0.52;
+        float alpha = clamp(0.14 + fresnel * 0.72 + beam, 0.12, 0.92);
+        vec3 finalCol = uColor * (0.42 + fresnel * 1.15 + beam * 0.75) * scanlines;
         gl_FragColor = vec4(finalCol, alpha);
       }
     `,
@@ -411,7 +412,7 @@ function createFresnelHologramMaterial(hexColor: number, uniforms: { uTime: { va
 
 export function Viewport3DModal({ modelName, speaking = false, onClose }: Viewport3DModalProps) {
   const [selectedModel, setSelectedModel] = useState(modelName);
-  const [renderMode, setRenderMode] = useState<RenderMode>("gold_holo");
+  const [renderMode, setRenderMode] = useState<RenderMode>("armor");
   const [showGrid, setShowGrid] = useState(true);
   const [autoRotate, setAutoRotate] = useState(true);
   const [showHud, setShowHud] = useState(true);
@@ -467,15 +468,20 @@ export function Viewport3DModal({ modelName, speaking = false, onClose }: Viewpo
     const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, preserveDrawingBuffer: true });
     renderer.setPixelRatio(dpr);
     renderer.setSize(w, h);
-    renderer.setClearColor(0x020916, 1);
+    renderer.setClearColor(0x000206, 1);
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.04;
+    renderer.toneMappingExposure = 0.94;
     box.innerHTML = "";
     box.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    scene.environment = envTex;
+    scene.environmentIntensity = 0.68;
+
     const camera = new THREE.PerspectiveCamera(42, w / h, 0.1, 100);
-    camera.position.set(0.9, 0.55, 5.45);
+    camera.position.set(1.65, 0.42, 4.45);
 
     let composer: EffectComposer | null = null;
     let bloomPass: UnrealBloomPass | null = null;
@@ -484,7 +490,7 @@ export function Viewport3DModal({ modelName, speaking = false, onClose }: Viewpo
       composer.setPixelRatio(dpr);
       composer.setSize(w, h);
       composer.addPass(new RenderPass(scene, camera));
-      bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.32, 0.2, 0.68);
+      bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.14, 0.22, 0.78);
       composer.addPass(bloomPass);
       composer.addPass(new OutputPass());
     } catch {
@@ -493,33 +499,33 @@ export function Viewport3DModal({ modelName, speaking = false, onClose }: Viewpo
     }
 
     const controls = new OrbitControls(camera, renderer.domElement);
-    controls.target.set(0, 0.22, 0);
+    controls.target.set(0, 0.04, 0);
     controls.enableDamping = true;
     controls.dampingFactor = 0.08;
     controls.autoRotate = true;
     controls.autoRotateSpeed = 2.0;
 
-    scene.add(new THREE.AmbientLight(0xf1f5f9, 0.92));
-    const keyLight = new THREE.DirectionalLight(0xffffff, 2.2);
-    keyLight.position.set(3, 5, 4);
-    const rimLight = new THREE.DirectionalLight(0xffb703, 1.0);
-    rimLight.position.set(-4, 2, -3);
-    const reactorLight = new THREE.PointLight(0x38bdf8, 0.85, 7);
-    reactorLight.position.set(0, 0.9, 1.6);
-    scene.add(keyLight, rimLight, reactorLight);
+    scene.add(new THREE.AmbientLight(0xf1f5f9, 0.42));
+    const keyLight = new THREE.DirectionalLight(0xfff4e0, 1.65);
+    keyLight.position.set(3.2, 4.8, 4.2);
+    const rimLight = new THREE.DirectionalLight(0xff8c1a, 0.95);
+    rimLight.position.set(-4.0, 2.0, -3.2);
+    const cyanBounce = new THREE.PointLight(0x00e5ff, 0.85, 7);
+    cyanBounce.position.set(0, -1.2, 1.4);
+    scene.add(keyLight, rimLight, cyanBounce);
 
     // Holographic Emitter Pedestal & Calibrated Rings
     const gridGroup = new THREE.Group();
-    const gridHelper = new THREE.GridHelper(6.5, 22, 0xffd000, 0x0c4a6e);
+    const gridHelper = new THREE.GridHelper(6.5, 22, 0x00e5ff, 0x072b42);
     gridHelper.position.y = -1.42;
     gridGroup.add(gridHelper);
 
     const floorRings: THREE.Mesh[] = [];
     const ringDefs: [number, number, number][] = [
-      [0.85, 0.87, 0x00f0ff],
-      [1.25, 1.28, 0xffd000],
-      [1.68, 1.71, 0xffb703],
-      [2.12, 2.14, 0x00f0ff],
+      [0.85, 0.87, 0x00e5ff],
+      [1.25, 1.276, 0xff8c1a],
+      [1.68, 1.705, 0x00e5ff],
+      [2.12, 2.138, 0xff8c1a],
     ];
     ringDefs.forEach(([rIn, rOut, col]) => {
       const ring = new THREE.Mesh(
@@ -628,13 +634,7 @@ export function Viewport3DModal({ modelName, speaking = false, onClose }: Viewpo
       posAttr.needsUpdate = true;
 
       if (bloomPass) {
-        bloomPass.strength = mode === "armor" ? (spk ? 0.34 : 0.22) : spk ? 0.48 : 0.34;
-      }
-
-      if (composer) {
-        composer.render();
-      } else {
-        renderer.render(scene, camera);
+        bloomPass.strength = mode === "armor" ? (spk ? 0.16 : 0.1) : spk ? 0.34 : 0.24;
       }
 
       tick++;
@@ -645,6 +645,11 @@ export function Viewport3DModal({ modelName, speaking = false, onClose }: Viewpo
           dist: camera.position.length().toFixed(2),
         });
       }
+      if (composer) {
+        composer.render();
+      } else {
+        renderer.render(scene, camera);
+      }
       animId = requestAnimationFrame(loop);
     };
     animId = requestAnimationFrame(loop);
@@ -652,6 +657,8 @@ export function Viewport3DModal({ modelName, speaking = false, onClose }: Viewpo
     return () => {
       cancelAnimationFrame(animId);
       controls.dispose();
+      envTex.dispose();
+      pmrem.dispose();
       composer?.dispose();
       renderer.dispose();
       sceneRef.current = null;
@@ -667,16 +674,10 @@ export function Viewport3DModal({ modelName, speaking = false, onClose }: Viewpo
 
     const holoMat =
       mode === "gold_holo"
-        ? createFresnelHologramMaterial(0xffd000, ctx.sharedUniforms)
+        ? createFresnelHologramMaterial(0xff8c1a, ctx.sharedUniforms)
         : mode === "cyan_holo"
-        ? createFresnelHologramMaterial(0x00f0ff, ctx.sharedUniforms)
+        ? createFresnelHologramMaterial(0x00e5ff, ctx.sharedUniforms)
         : null;
-
-    const edgeMat = new THREE.LineBasicMaterial({
-      color: mode === "cyan_holo" ? 0x67e8f9 : 0xffe484,
-      transparent: true,
-      opacity: 0.42,
-    });
 
     ctx.modelGroup.traverse((obj) => {
       if ((obj as THREE.Mesh).isMesh) {
@@ -684,9 +685,6 @@ export function Viewport3DModal({ modelName, speaking = false, onClose }: Viewpo
         if (holoMat) {
           if (!ctx.originalMats.has(mesh)) ctx.originalMats.set(mesh, mesh.material);
           mesh.material = holoMat;
-          const edges = new THREE.LineSegments(new THREE.EdgesGeometry(mesh.geometry, 24), edgeMat);
-          mesh.add(edges);
-          ctx.edgeOverlays.push(edges);
         } else {
           const orig = ctx.originalMats.get(mesh);
           if (orig) mesh.material = orig;
@@ -695,7 +693,7 @@ export function Viewport3DModal({ modelName, speaking = false, onClose }: Viewpo
     });
   }
 
-  function loadGlbUrl(url: string, revokeAfter = false) {
+  function loadGlbUrl(url: string, revokeAfter = false, onError?: () => void) {
     const ctx = sceneRef.current;
     if (!ctx) return;
     const loader = new GLTFLoader();
@@ -715,7 +713,7 @@ export function Viewport3DModal({ modelName, speaking = false, onClose }: Viewpo
           const center = b.getCenter(new THREE.Vector3());
           const scale = 2.65 / maxDim;
           root.scale.setScalar(scale);
-          root.position.set(-center.x * scale, 0.16 - center.y * scale, -center.z * scale);
+          root.position.set(-center.x * scale, -0.05 - center.y * scale, -center.z * scale);
         }
         root.traverse((obj) => {
           if ((obj as THREE.Mesh).isMesh) {
@@ -733,6 +731,7 @@ export function Viewport3DModal({ modelName, speaking = false, onClose }: Viewpo
       undefined,
       () => {
         if (revokeAfter) URL.revokeObjectURL(url);
+        if (onError) onError();
       }
     );
   }
@@ -748,27 +747,37 @@ export function Viewport3DModal({ modelName, speaking = false, onClose }: Viewpo
       return;
     }
 
-    ctx.edgeOverlays.forEach((e) => e.removeFromParent());
-    ctx.edgeOverlays = [];
-    while (ctx.modelGroup.children.length) {
-      ctx.modelGroup.remove(ctx.modelGroup.children[0]);
-    }
-
     const low = selectedModel.toLowerCase();
-    const built = low.includes("arc")
-      ? buildArcReactor()
+    const builtinUrl = low.includes("arc")
+      ? "/api/generated/models/arc_reactor_mk_vii.glb"
       : low.includes("helmet")
-      ? buildIronManHelmetBust()
-      : buildIronManMark85();
+      ? "/api/generated/models/iron_man_helmet.glb"
+      : "/api/generated/models/iron_man_mark_85.glb";
 
-    built.traverse((obj) => {
-      if ((obj as THREE.Mesh).isMesh) {
-        const mesh = obj as THREE.Mesh;
-        ctx.originalMats.set(mesh, mesh.material);
+    const loadFallbackProcedural = () => {
+      const cur = sceneRef.current;
+      if (!cur) return;
+      cur.edgeOverlays.forEach((e) => e.removeFromParent());
+      cur.edgeOverlays = [];
+      while (cur.modelGroup.children.length) {
+        cur.modelGroup.remove(cur.modelGroup.children[0]);
       }
-    });
-    ctx.modelGroup.add(built);
-    applyModeToScene(ctx, optsRef.current.renderMode);
+      const built = low.includes("arc")
+        ? buildArcReactor()
+        : low.includes("helmet")
+        ? buildIronManHelmetBust()
+        : buildIronManMark85();
+      built.traverse((obj) => {
+        if ((obj as THREE.Mesh).isMesh) {
+          const mesh = obj as THREE.Mesh;
+          cur.originalMats.set(mesh, mesh.material);
+        }
+      });
+      cur.modelGroup.add(built);
+      applyModeToScene(cur, optsRef.current.renderMode);
+    };
+
+    loadGlbUrl(builtinUrl, false, loadFallbackProcedural);
   }, [selectedModel]);
 
   // Apply Yellow-Gold Fresnel Hologram, Cyan Hologram, or Full Armor PBR mode
@@ -856,7 +865,7 @@ export function Viewport3DModal({ modelName, speaking = false, onClose }: Viewpo
             {showHud && (
               <>
                 <div className="holo-hud-top mono">
-                  <span>// JARVIS HUD V8.0.0 · CORE: 63.5°C</span>
+                  <span>// JARVIS HUD V8.5.0 · CORE_TEMP: 43.9°C</span>
                   <span>// DIAGNOSTIC OVERLAY · {renderMode === "gold_holo" ? "GOLD HOLO" : renderMode === "cyan_holo" ? "CYAN HOLO" : "ARMOR PBR"}</span>
                 </div>
                 <div className="holo-scan-overlay" />
@@ -902,8 +911,8 @@ export function Viewport3DModal({ modelName, speaking = false, onClose }: Viewpo
                 onClick={() => {
                   const ctx = sceneRef.current;
                   if (ctx) {
-                    ctx.camera.position.set(0.9, 0.55, 5.45);
-                    ctx.controls.target.set(0, 0.22, 0);
+                    ctx.camera.position.set(1.65, 0.42, 4.45);
+                    ctx.controls.target.set(0, 0.04, 0);
                     ctx.controls.update();
                   }
                 }}
@@ -999,7 +1008,9 @@ export function Viewport3DModal({ modelName, speaking = false, onClose }: Viewpo
                     {m}
                   </button>
                 ))}
-                {savedModels.map((gm) => (
+                {savedModels
+                  .filter((gm) => !["iron_man_mark_85.glb", "iron_man_helmet.glb", "arc_reactor_mk_vii.glb"].includes(gm.name))
+                  .map((gm) => (
                   <button
                     key={gm.name}
                     type="button"

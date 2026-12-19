@@ -428,6 +428,42 @@ def generate_3d_model(prompt: str, ollama_model: Optional[str] = None) -> tuple[
     display_title = clean_title.title()
     low = clean_title.lower()
 
+    # Use high-poly Blender 5.3.1 sculpted showcase models when matching showcase subjects
+    preset_file: Optional[str] = None
+    if re.search(r"\b(?:mark\s*85|mark85|iron\s*man)\b", low) and "helmet" not in low and "sword" not in low:
+        preset_file = "iron_man_mark_85.glb"
+    elif "helmet" in low:
+        preset_file = "iron_man_helmet.glb"
+    elif "arc" in low or "reactor" in low:
+        preset_file = "arc_reactor_mk_vii.glb"
+    elif re.search(r"\b(?:jet|fighter|plane|airplane|aircraft|f-22|f22|spaceship|x-wing)\b", low):
+        preset_file = "fighter_jet.glb"
+    elif re.search(r"\b(?:car|supercar|lamborghini|lambo|ferrari|porsche|bugatti)\b", low):
+        preset_file = "sports_car.glb"
+    elif re.search(r"\b(?:rocket|starship|falcon|shuttle|missile)\b", low):
+        preset_file = "rocket.glb"
+    elif re.search(r"\b(?:drone|quadcopter|satellite)\b", low):
+        preset_file = "drone.glb"
+    elif re.search(r"\b(?:planet|saturn|earth|solar|globe|moon)\b", low):
+        preset_file = "planet.glb"
+
+    if preset_file:
+        preset_path = os.path.join(MODEL_DIR, preset_file)
+        if not os.path.isfile(preset_path):
+            blender_bin = find_blender_bin()
+            script_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "blender_models.py")
+            if blender_bin and os.path.isfile(script_path):
+                try:
+                    subprocess.run(
+                        [blender_bin, "-b", "--python", script_path, "--", "--single", preset_file],
+                        capture_output=True,
+                        timeout=45,
+                    )
+                except Exception:
+                    pass
+        if os.path.isfile(preset_path) and os.path.getsize(preset_path) > 4096:
+            return preset_file, preset_path, display_title
+
     scene: Optional[trimesh.Scene] = None
     if re.search(r"\b(?:jet|fighter|plane|airplane|aircraft|f-22|f22|spaceship|x-wing)\b", low):
         scene = _build_fighter_jet()

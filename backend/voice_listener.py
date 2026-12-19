@@ -295,13 +295,14 @@ class OfflineVoiceListener:
         def _transcribe_buffer(frames: list[np.ndarray]) -> None:
             audio = np.concatenate(frames)
             audio = self._resample_16k(audio, sample_rate)
-            if len(audio) < 5200:  # < 0.32s click/noise
+            if len(audio) < 6400:  # < 0.40s click/noise
                 return
             segs, _ = wm.transcribe(
                 audio,
                 language="en",
                 beam_size=1,
-                vad_filter=False,
+                vad_filter=True,
+                vad_parameters={"min_silence_duration_ms": 380, "speech_pad_ms": 200},
                 condition_on_previous_text=False,
                 initial_prompt="Hey Jarvis, Jarvis, open YouTube, open WhatsApp, unlock my phone, call my sister, alarm lagao.",
             )
@@ -318,7 +319,7 @@ class OfflineVoiceListener:
                     chunk = data[:, 0].copy()
 
                     if self._is_speaking():
-                        echo_cooldown_until = time.monotonic() + 0.45
+                        echo_cooldown_until = time.monotonic() + 0.75
                         speech_frames.clear()
                         speaking_active = False
                         pre_roll.clear()
@@ -334,7 +335,7 @@ class OfflineVoiceListener:
                         pre_roll.append(chunk)
                         continue
 
-                    thresh = max(0.011, noise_rms * 2.6)
+                    thresh = max(0.015, noise_rms * 2.8)
                     if not speaking_active:
                         pre_roll.append(chunk)
                         if rms >= thresh:
@@ -353,14 +354,14 @@ class OfflineVoiceListener:
                         else:
                             silence_blocks = 0
 
-                        # Stop phrase after ~0.64s trailing silence or 10s max clip
-                        if silence_blocks >= 20 or len(speech_frames) >= 312:
+                        # Stop phrase after ~0.70s trailing silence or 10s max clip
+                        if silence_blocks >= 22 or len(speech_frames) >= 312:
                             frames_copy = speech_frames
                             speech_frames = []
                             speaking_active = False
                             silence_blocks = 0
                             pre_roll.clear()
-                            if peak_rms >= max(0.014, noise_rms * 2.8):
+                            if peak_rms >= max(0.018, noise_rms * 3.0):
                                 _transcribe_buffer(frames_copy)
         except Exception:
             if not self._stop_event.is_set():

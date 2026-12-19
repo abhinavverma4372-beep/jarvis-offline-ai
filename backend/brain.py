@@ -64,6 +64,7 @@ class JarvisBrain:
 
     def panic_stop(self) -> str:
         """Global Kill Switch: stops speech, scroller, ring light, clap wake & pending shutdown."""
+        self.speaker.stop_speaking()
         self.scroller.stop()
         self.ring_light.turn_off()
         if self.clap:

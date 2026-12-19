@@ -253,6 +253,11 @@ body,
   display: flex;
   align-items: center;
   gap: 10px;
+  opacity: 0.65;
+  transition: opacity 0.2s ease;
+}
+.top-left:hover {
+  opacity: 1;
 }
 
 .top-right {
@@ -260,6 +265,11 @@ body,
   align-items: center;
   justify-content: flex-end;
   gap: 8px;
+  opacity: 0.65;
+  transition: opacity 0.2s ease;
+}
+.top-right:hover {
+  opacity: 1;
 }
 
 .icon-btn {
@@ -825,12 +835,12 @@ body,
 /* ==================== JARVIS 3D VIEWPORT CANVAS (SHORT #5) ==================== */
 .holo-modal {
   width: min(940px, 100%);
-  background: rgba(2, 12, 26, 0.76);
-  backdrop-filter: blur(10px);
-  border: 1px solid rgba(0, 240, 255, 0.55);
+  background: rgba(1, 6, 14, 0.84);
+  backdrop-filter: blur(12px);
+  border: 1px solid rgba(0, 240, 255, 0.62);
   border-radius: 14px;
   padding: 18px 20px;
-  box-shadow: 0 0 70px rgba(0, 220, 255, 0.25), inset 0 0 34px rgba(0, 240, 255, 0.08);
+  box-shadow: 0 0 70px rgba(0, 220, 255, 0.28), inset 0 0 34px rgba(0, 240, 255, 0.08);
 }
 
 .holo-grid {
@@ -843,9 +853,9 @@ body,
 .holo-canvas-box {
   position: relative;
   overflow: hidden;
-  border: 1px solid rgba(0, 240, 255, 0.34);
+  border: 1px solid rgba(0, 240, 255, 0.42);
   border-radius: 10px;
-  background: radial-gradient(circle at 50% 50%, rgba(255, 195, 0, 0.08), rgba(0, 50, 88, 0.28) 45%, rgba(2, 8, 18, 0.72) 85%);
+  background: radial-gradient(circle at 50% 60%, rgba(0, 180, 255, 0.14), rgba(0, 4, 10, 0.94) 70%);
   padding: 10px;
 }
 
