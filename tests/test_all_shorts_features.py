@@ -79,9 +79,13 @@ def test_workspace_undo_maps_search_power_3d_battery() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         brain = _make_brain(tmp)
         try:
-            # 3D Viewport & Nav
+            # 3D Viewport & Custom Any-Object GLB Hologram Generation & Nav
             r3d = brain.handle_command("Generate 3D model of Iron Man Mark 85")
             assert r3d["intent"] == "open_3d_viewport" and r3d["ui_command"] == "viewport3d:Iron Man Mark 85"
+            r_jet = brain.handle_command("Generate 3D hologram of a fighter jet")
+            assert r_jet["intent"] == "generate_3d_model"
+            assert r_jet["artifact"]["type"] == "model3d" and r_jet["artifact"]["name"].endswith(".glb")
+            assert r_jet["ui_command"].startswith("viewport3d:/api/generated/models/")
             rnav = brain.handle_command("Open chat")
             assert rnav["ui_command"] == "nav:chat"
 

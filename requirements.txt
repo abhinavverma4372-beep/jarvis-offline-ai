@@ -7,3 +7,5 @@ psutil
 sounddevice
 SpeechRecognition
 pywebview
+trimesh
+faster-whisper

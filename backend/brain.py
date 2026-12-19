@@ -7,7 +7,7 @@ import subprocess
 import time
 from typing import Any, Optional
 
-from . import automator, content_generator
+from . import automator, content_generator, model3d_generator
 from .clap_detector import ClapWakeDetector
 from .memory_store import MemoryStore, ReminderStore, parse_reminder_phrase
 from .offline_brain import OfflineBrain
@@ -206,17 +206,54 @@ class JarvisBrain:
             return self._finish(text, "nav_home", "Returning to Home core.", "nav:home", ui_command="nav:home")
 
         if any(k in lower for k in ("3d model", "3d viewport", "hologram", "mark 85", "mark85", "iron man 3d")):
-            model_name = "Iron Man Mark 85"
             if "reactor" in lower or "arc" in lower:
                 model_name = "Arc Reactor Mk VII"
-            elif "helmet" in lower:
+                return self._finish(
+                    text,
+                    "open_3d_viewport",
+                    f"Sir, projecting the holographic {model_name} now.",
+                    f"viewport3d:{model_name}",
+                    ui_command=f"viewport3d:{model_name}",
+                    source=source,
+                )
+            if "iron man" in lower and "helmet" in lower:
                 model_name = "Iron Man Helmet"
+                return self._finish(
+                    text,
+                    "open_3d_viewport",
+                    f"Sir, projecting the holographic {model_name} now.",
+                    f"viewport3d:{model_name}",
+                    ui_command=f"viewport3d:{model_name}",
+                    source=source,
+                )
+            custom_subject = re.sub(
+                r"\b(?:generate|create|make|build|show|project|display|open|start|launch|a|an|the|my|3d|model|viewport|hologram|holographic|of|for|in)\b",
+                " ",
+                lower,
+            )
+            custom_subject = re.sub(r"\s+", " ", custom_subject).strip()
+            if not custom_subject or any(k in lower for k in ("mark 85", "mark85", "iron man")):
+                model_name = "Iron Man Mark 85"
+                return self._finish(
+                    text,
+                    "open_3d_viewport",
+                    f"Sir, I found the holographic model for {model_name} in our database. Projecting it now.",
+                    f"viewport3d:{model_name}",
+                    ui_command=f"viewport3d:{model_name}",
+                    source=source,
+                )
+
+            ollama_model, _ = self.offline_brain.select_model_for_prompt(custom_subject, force_heavy=True)
+            fname, _, display_title = model3d_generator.generate_3d_model(custom_subject, ollama_model=ollama_model)
+            art = {"type": "model3d", "name": fname, "url": f"/api/generated/models/{fname}"}
             return self._finish(
                 text,
-                "open_3d_viewport",
-                f"Sir, I found the holographic model for {model_name} in our database. Projecting it now.",
-                f"viewport3d:{model_name}",
-                ui_command=f"viewport3d:{model_name}",
+                "generate_3d_model",
+                f"Synthesized 3D hologram for {display_title} ({fname}). Projecting it now.",
+                f"viewport3d:{fname}",
+                artifact=art,
+                ui_command=f"viewport3d:/api/generated/models/{fname}|{display_title}",
+                source=source,
             )
 
         # 1. Universal Auto-Scroller controls

@@ -663,10 +663,78 @@ def get_screenshot(filename: str) -> FileResponse:
 
 @app.get("/api/generated/{kind}/{filename}")
 def get_generated_file(kind: str, filename: str) -> FileResponse:
-    safe_kind = kind if kind in ("pdfs", "ppts", "images", "code") else "images"
+    safe_kind = kind if kind in ("pdfs", "ppts", "images", "code", "models") else "images"
     safe_name = os.path.basename(filename)
     path = os.path.join(GENERATED_DIR, safe_kind, safe_name)
-    return FileResponse(path)
+    media = "model/gltf-binary" if safe_kind == "models" and safe_name.lower().endswith(".glb") else None
+    return FileResponse(path, media_type=media)
+
+
+@app.get("/api/models")
+def list_generated_models() -> dict[str, Any]:
+    from . import model3d_generator
+
+    os.makedirs(model3d_generator.MODEL_DIR, exist_ok=True)
+    files = sorted(
+        [f for f in os.listdir(model3d_generator.MODEL_DIR) if f.lower().endswith((".glb", ".gltf"))],
+        key=lambda fn: os.path.getmtime(os.path.join(model3d_generator.MODEL_DIR, fn)),
+        reverse=True,
+    )
+    return {
+        "blender_installed": bool(model3d_generator.find_blender_bin()),
+        "blender_path": model3d_generator.find_blender_bin(),
+        "models_dir": model3d_generator.MODEL_DIR,
+        "models": [{"name": f, "url": f"/api/generated/models/{f}"} for f in files[:24]],
+    }
+
+
+@app.post("/api/models/generate")
+async def generate_custom_3d_model(body: dict[str, str]) -> dict[str, Any]:
+    from . import model3d_generator
+
+    prompt = str(body.get("prompt", "")).strip() or "Sci-Fi Cube"
+    ollama_model, _ = brain.offline_brain.select_model_for_prompt(prompt, force_heavy=True)
+    fname, fpath, display_title = await asyncio.to_thread(
+        model3d_generator.generate_3d_model, prompt, ollama_model=ollama_model
+    )
+    return {
+        "ok": True,
+        "name": fname,
+        "title": display_title,
+        "url": f"/api/generated/models/{fname}",
+        "size_kb": round(os.path.getsize(fpath) / 1024, 1),
+    }
+
+
+@app.post("/api/models/open_blender")
+def open_model_in_blender(body: dict[str, str]) -> dict[str, Any]:
+    from . import model3d_generator
+
+    fname = os.path.basename(str(body.get("filename", "")).strip())
+    if fname:
+        fpath = os.path.join(model3d_generator.MODEL_DIR, fname)
+    else:
+        _, fpath, _ = model3d_generator.generate_3d_model("Iron Man Helmet")
+    if not os.path.isfile(fpath):
+        blender = model3d_generator.find_blender_bin()
+        if blender:
+            subprocess.Popen([blender])
+            return {"ok": True, "message": "Launched Blender 3D."}
+        return {"ok": False, "message": "Blender executable not found yet."}
+    ok, msg = model3d_generator.open_in_blender(fpath)
+    return {"ok": ok, "message": msg}
+
+
+@app.post("/api/models/open_folder")
+def open_models_folder() -> dict[str, Any]:
+    from . import model3d_generator
+
+    os.makedirs(model3d_generator.MODEL_DIR, exist_ok=True)
+    try:
+        os.startfile(model3d_generator.MODEL_DIR)
+        return {"ok": True, "path": model3d_generator.MODEL_DIR}
+    except Exception as exc:
+        return {"ok": False, "message": str(exc)}
 
 
 @app.websocket("/ws")

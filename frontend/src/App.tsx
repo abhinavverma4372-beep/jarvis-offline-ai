@@ -155,7 +155,7 @@ interface ReminderItem {
 }
 
 interface CommandArtifact {
-  type: "pdf" | "pptx" | "image" | "code";
+  type: "pdf" | "pptx" | "image" | "code" | "model3d";
   name: string;
   url: string;
 }

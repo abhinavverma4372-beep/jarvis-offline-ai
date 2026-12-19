@@ -1,4 +1,4 @@
-import { ChangeEvent, useEffect, useRef, useState } from "react";
+import { ChangeEvent, FormEvent, useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
@@ -6,7 +6,7 @@ import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
-import { Box, Grid, RotateCcw, Sparkles, Upload, X } from "lucide-react";
+import { Box, FolderOpen, Grid, RotateCcw, Sparkles, Upload, Wand2, X } from "lucide-react";
 
 type RenderMode = "gold_holo" | "cyan_holo" | "armor";
 
@@ -412,6 +412,11 @@ export function Viewport3DModal({ modelName, speaking = false, onClose }: Viewpo
   const [autoRotate, setAutoRotate] = useState(true);
   const [showHud, setShowHud] = useState(true);
   const [telemetry, setTelemetry] = useState({ yaw: "0.00", pitch: "1.42", dist: "4.65" });
+  const [genPrompt, setGenPrompt] = useState("");
+  const [generating, setGenerating] = useState(false);
+  const [savedModels, setSavedModels] = useState<{ name: string; url: string }[]>([]);
+  const [blenderInstalled, setBlenderInstalled] = useState(false);
+  const [actionMsg, setActionMsg] = useState("");
 
   const mountRef = useRef<HTMLDivElement | null>(null);
   const sceneRef = useRef<{
@@ -431,6 +436,21 @@ export function Viewport3DModal({ modelName, speaking = false, onClose }: Viewpo
   useEffect(() => {
     setSelectedModel(modelName);
   }, [modelName]);
+
+  async function refreshModelsList() {
+    try {
+      const r = await fetch("/api/models");
+      const d = await r.json();
+      setSavedModels(d.models || []);
+      setBlenderInstalled(Boolean(d.blender_installed));
+    } catch {
+      /* ignore */
+    }
+  }
+
+  useEffect(() => {
+    refreshModelsList();
+  }, []);
 
   useEffect(() => {
     const box = mountRef.current;
@@ -632,50 +652,22 @@ export function Viewport3DModal({ modelName, speaking = false, onClose }: Viewpo
     };
   }, []);
 
-  // Load selected built-in 3D model
-  useEffect(() => {
-    const ctx = sceneRef.current;
-    if (!ctx || selectedModel.startsWith("custom:")) return;
-
-    ctx.edgeOverlays.forEach((e) => e.removeFromParent());
-    ctx.edgeOverlays = [];
-    while (ctx.modelGroup.children.length) {
-      ctx.modelGroup.remove(ctx.modelGroup.children[0]);
-    }
-
-    const low = selectedModel.toLowerCase();
-    const built = low.includes("arc")
-      ? buildArcReactor()
-      : low.includes("helmet")
-      ? buildIronManHelmetBust()
-      : buildIronManMark85();
-
-    built.traverse((obj) => {
-      if ((obj as THREE.Mesh).isMesh) {
-        const mesh = obj as THREE.Mesh;
-        ctx.originalMats.set(mesh, mesh.material);
-      }
-    });
-    ctx.modelGroup.add(built);
-  }, [selectedModel]);
-
-  // Apply Yellow-Gold Fresnel Hologram, Cyan Hologram, or Full Armor PBR mode
-  useEffect(() => {
-    const ctx = sceneRef.current;
-    if (!ctx) return;
-
+  function applyModeToScene(
+    ctx: NonNullable<typeof sceneRef.current>,
+    mode: RenderMode
+  ) {
     ctx.edgeOverlays.forEach((e) => e.removeFromParent());
     ctx.edgeOverlays = [];
 
     const holoMat =
-      renderMode === "gold_holo"
+      mode === "gold_holo"
         ? createFresnelHologramMaterial(0xffd000, ctx.sharedUniforms)
-        : renderMode === "cyan_holo"
+        : mode === "cyan_holo"
         ? createFresnelHologramMaterial(0x00f0ff, ctx.sharedUniforms)
         : null;
 
     const edgeMat = new THREE.LineBasicMaterial({
-      color: renderMode === "cyan_holo" ? 0x67e8f9 : 0xfff3b0,
+      color: mode === "cyan_holo" ? 0x67e8f9 : 0xfff3b0,
       transparent: true,
       opacity: 0.58,
       blending: THREE.AdditiveBlending,
@@ -696,14 +688,11 @@ export function Viewport3DModal({ modelName, speaking = false, onClose }: Viewpo
         }
       }
     });
-  }, [renderMode, selectedModel]);
+  }
 
-  function handleGlbUpload(e: ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
+  function loadGlbUrl(url: string, revokeAfter = false) {
     const ctx = sceneRef.current;
-    if (!file || !ctx) return;
-
-    const url = URL.createObjectURL(file);
+    if (!ctx) return;
     const loader = new GLTFLoader();
     loader.load(
       url,
@@ -726,13 +715,117 @@ export function Viewport3DModal({ modelName, speaking = false, onClose }: Viewpo
           }
         });
         ctx.modelGroup.add(root);
-        setSelectedModel(`custom:${file.name}`);
-        URL.revokeObjectURL(url);
+        applyModeToScene(ctx, optsRef.current.renderMode);
+        if (revokeAfter) URL.revokeObjectURL(url);
       },
       undefined,
-      () => URL.revokeObjectURL(url)
+      () => {
+        if (revokeAfter) URL.revokeObjectURL(url);
+      }
     );
   }
+
+  // Load selected built-in or generated URL .glb 3D model
+  useEffect(() => {
+    const ctx = sceneRef.current;
+    if (!ctx || selectedModel.startsWith("custom:")) return;
+
+    if (selectedModel.startsWith("/api/generated/")) {
+      const [urlPath] = selectedModel.split("|");
+      loadGlbUrl(urlPath, false);
+      return;
+    }
+
+    ctx.edgeOverlays.forEach((e) => e.removeFromParent());
+    ctx.edgeOverlays = [];
+    while (ctx.modelGroup.children.length) {
+      ctx.modelGroup.remove(ctx.modelGroup.children[0]);
+    }
+
+    const low = selectedModel.toLowerCase();
+    const built = low.includes("arc")
+      ? buildArcReactor()
+      : low.includes("helmet")
+      ? buildIronManHelmetBust()
+      : buildIronManMark85();
+
+    built.traverse((obj) => {
+      if ((obj as THREE.Mesh).isMesh) {
+        const mesh = obj as THREE.Mesh;
+        ctx.originalMats.set(mesh, mesh.material);
+      }
+    });
+    ctx.modelGroup.add(built);
+    applyModeToScene(ctx, optsRef.current.renderMode);
+  }, [selectedModel]);
+
+  // Apply Yellow-Gold Fresnel Hologram, Cyan Hologram, or Full Armor PBR mode
+  useEffect(() => {
+    const ctx = sceneRef.current;
+    if (!ctx) return;
+    applyModeToScene(ctx, renderMode);
+  }, [renderMode]);
+
+  function handleGlbUpload(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const url = URL.createObjectURL(file);
+    loadGlbUrl(url, true);
+    setSelectedModel(`custom:${file.name}`);
+  }
+
+  async function handleGenerateCustom(e: FormEvent) {
+    e.preventDefault();
+    if (!genPrompt.trim() || generating) return;
+    setGenerating(true);
+    setActionMsg(`Synthesizing 3D hologram for "${genPrompt.trim()}"...`);
+    try {
+      const r = await fetch("/api/models/generate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ prompt: genPrompt.trim() }),
+      });
+      const d = await r.json();
+      if (d.ok && d.url) {
+        setSelectedModel(`${d.url}|${d.title}`);
+        setGenPrompt("");
+        setActionMsg(`Generated ${d.name} (${d.size_kb} KB)`);
+        refreshModelsList();
+      } else {
+        setActionMsg("Failed to synthesize custom hologram.");
+      }
+    } catch {
+      setActionMsg("Generation error.");
+    } finally {
+      setGenerating(false);
+    }
+  }
+
+  async function openCurrentInBlender() {
+    const fname = selectedModel.startsWith("/api/generated/models/")
+      ? selectedModel.split("|")[0].split("/").pop() || ""
+      : "";
+    setActionMsg("Opening in Blender...");
+    try {
+      const r = await fetch("/api/models/open_blender", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ filename: fname }),
+      });
+      const d = await r.json();
+      setActionMsg(d.message || (d.ok ? "Launched Blender." : "Blender not ready."));
+    } catch {
+      setActionMsg("Could not launch Blender.");
+    }
+  }
+
+  async function openModelsFolder() {
+    await fetch("/api/models/open_folder", { method: "POST" });
+  }
+
+  const displayLabel = selectedModel.startsWith("/api/generated/")
+    ? (selectedModel.split("|")[1] || selectedModel.split("/").pop() || "Custom Hologram")
+    : selectedModel.replace(/^custom:/, "");
 
   return (
     <div className="modal-backdrop holo-backdrop" onClick={onClose}>
@@ -809,24 +902,80 @@ export function Viewport3DModal({ modelName, speaking = false, onClose }: Viewpo
 
           <div className="holo-inspector">
             <div className="metric-box" style={{ borderColor: "rgba(255,208,0,0.34)" }}>
-              <div className="mono" style={{ fontSize: 11, color: "#ffd166" }}>ASSET: {selectedModel.replace(/^custom:/, "").toUpperCase()}</div>
-              <div className="mono" style={{ fontSize: 11, color: "#94a3b8", marginTop: 6 }}>
-                Format: WebGL Hologram · GLB/GLTF Ready
+              <div className="mono" style={{ fontSize: 11, color: "#ffd166" }}>ASSET: {displayLabel.toUpperCase()}</div>
+              <div className="mono" style={{ fontSize: 11, color: "#94a3b8", marginTop: 4 }}>
+                Format: WebGL Hologram · GLB/GLTF · Blender {blenderInstalled ? "Ready" : "Detectable"}
               </div>
               <div className="mono" style={{ fontSize: 11, color: "#6ee7b7", marginTop: 4 }}>
-                Status: Viewport Active · 60 FPS Bloom
-              </div>
-              <div className="mono" style={{ fontSize: 11, color: "#38bdf8", marginTop: 6 }}>
                 // TELEMETRY YAW:{telemetry.yaw} · PITCH:{telemetry.pitch} · DIST:{telemetry.dist}
               </div>
-              <div style={{ fontSize: 11.5, color: "#94a3b8", marginTop: 6 }}>
-                Drag to rotate · Right-drag to pan · Scroll to zoom
+              <div className="row-gap" style={{ marginTop: 8 }}>
+                <button type="button" className="btn-holo" onClick={openCurrentInBlender}>
+                  Open in Blender
+                </button>
+                <button type="button" className="btn-holo" onClick={openModelsFolder}>
+                  <FolderOpen size={12} /> Open Folder
+                </button>
+              </div>
+              {actionMsg && (
+                <div className="mono" style={{ fontSize: 10.5, color: "#fcd34d", marginTop: 6 }}>
+                  {actionMsg}
+                </div>
+              )}
+            </div>
+
+            <div className="metric-box" style={{ borderColor: "rgba(255,208,0,0.32)" }}>
+              <div className="mono" style={{ fontSize: 11, color: "#ffd166", marginBottom: 6 }}>
+                <Wand2 size={12} /> CREATE ANY 3D HOLOGRAM
+              </div>
+              <form onSubmit={handleGenerateCustom} className="row-gap" style={{ marginBottom: 8 }}>
+                <input
+                  className="hud-input"
+                  style={{ flex: 1 }}
+                  value={genPrompt}
+                  onChange={(e) => setGenPrompt(e.target.value)}
+                  placeholder="Fighter jet, sports car, DNA, dragon..."
+                />
+                <button type="submit" className="btn-gold" disabled={generating}>
+                  {generating ? "..." : "Make"}
+                </button>
+              </form>
+              <div className="row-gap">
+                {["Fighter Jet", "Sports Car", "Rocket", "Drone", "DNA Helix", "Planet", "Mjolnir Hammer"].map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    className="btn-dark"
+                    style={{ fontSize: 11, padding: "4px 8px" }}
+                    onClick={async () => {
+                      setGenerating(true);
+                      setActionMsg(`Synthesizing ${preset}...`);
+                      try {
+                        const r = await fetch("/api/models/generate", {
+                          method: "POST",
+                          headers: { "Content-Type": "application/json" },
+                          body: JSON.stringify({ prompt: preset }),
+                        });
+                        const d = await r.json();
+                        if (d.ok && d.url) {
+                          setSelectedModel(`${d.url}|${d.title}`);
+                          setActionMsg(`Projected ${d.title}`);
+                          refreshModelsList();
+                        }
+                      } finally {
+                        setGenerating(false);
+                      }
+                    }}
+                  >
+                    {preset}
+                  </button>
+                ))}
               </div>
             </div>
 
             <div className="metric-box" style={{ borderColor: "rgba(0,240,255,0.28)" }}>
-              <div className="mono" style={{ fontSize: 11, color: "#38bdf8", marginBottom: 8 }}>HOLOGRAM MODELS &amp; .GLB LOADER</div>
-              <div style={{ display: "flex", flexDirection: "column", gap: 7 }}>
+              <div className="mono" style={{ fontSize: 11, color: "#38bdf8", marginBottom: 8 }}>BUILT-IN &amp; GENERATED .GLB</div>
+              <div style={{ display: "flex", flexDirection: "column", gap: 6, maxHeight: 170, overflowY: "auto" }}>
                 {["Iron Man Mark 85", "Iron Man Helmet", "Arc Reactor Mk VII"].map((m) => (
                   <button
                     key={m}
@@ -835,6 +984,16 @@ export function Viewport3DModal({ modelName, speaking = false, onClose }: Viewpo
                     onClick={() => setSelectedModel(m)}
                   >
                     {m}
+                  </button>
+                ))}
+                {savedModels.map((gm) => (
+                  <button
+                    key={gm.name}
+                    type="button"
+                    className={`btn-holo ${selectedModel.startsWith(gm.url) ? "active" : ""}`}
+                    onClick={() => setSelectedModel(`${gm.url}|${gm.name.replace(/\.glb$/i, "").replace(/_/g, " ")}`)}
+                  >
+                    {gm.name}
                   </button>
                 ))}
                 <label className="btn-holo" style={{ justifyContent: "center" }}>
