@@ -999,3 +999,287 @@ body,
     display: none;
   }
 }
+
+
+/* ==================== 3D VIEWPORT HAND CAM PIP ==================== */
+.holo-pip-box {
+  position: absolute;
+  top: 32px;
+  left: 16px;
+  width: 180px;
+  height: 108px;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1px solid rgba(0, 240, 255, 0.55);
+  background: rgba(0, 12, 24, 0.9);
+  box-shadow: 0 0 24px rgba(0, 240, 255, 0.25);
+  z-index: 8;
+}
+.holo-pip-video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transform: scaleX(-1);
+  opacity: 0.82;
+}
+.holo-pip-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.holo-pip-label {
+  position: absolute;
+  bottom: 2px;
+  left: 6px;
+  right: 6px;
+  font-size: 9px;
+  color: #a5f3fc;
+  text-shadow: 0 1px 4px #000;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ==================== BAREHANDS AR CAMERA STAGE ==================== */
+.air-stage {
+  position: fixed;
+  inset: 0;
+  z-index: 5;
+  overflow: hidden;
+  background: radial-gradient(circle at 50% 45%, #071222 0%, #000205 78%);
+  user-select: none;
+}
+
+.air-cam-video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transform: scaleX(-1);
+  opacity: 0;
+  transition: opacity 0.35s ease;
+  pointer-events: none;
+}
+.air-cam-video.visible {
+  opacity: 0.9;
+}
+
+.air-cam-vignette {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at 50% 50%, rgba(0, 0, 0, 0.08) 45%, rgba(0, 6, 14, 0.72) 100%);
+  pointer-events: none;
+}
+
+.air-overlay-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 12;
+}
+
+.air-gesture-ribbon {
+  position: fixed;
+  top: 64px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 18;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: rgba(2, 12, 24, 0.72);
+  backdrop-filter: blur(10px);
+  border: 1px solid rgba(0, 240, 255, 0.38);
+  color: #a5f3fc;
+  font-size: 11px;
+  pointer-events: none;
+}
+
+.air-debug-box {
+  position: fixed;
+  top: 102px;
+  left: 18px;
+  z-index: 19;
+  padding: 7px 11px;
+  border-radius: 8px;
+  background: rgba(0, 8, 16, 0.85);
+  border: 1px solid rgba(0, 240, 255, 0.35);
+  color: #6ee7b7;
+  font-size: 11px;
+  pointer-events: none;
+}
+
+.air-board-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+}
+
+.air-core-ring {
+  position: absolute;
+  width: 170px;
+  height: 170px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  cursor: grab;
+  background: radial-gradient(circle, rgba(255, 138, 0, 0.22) 0%, rgba(255, 90, 0, 0.04) 68%, transparent 100%);
+  box-shadow: 0 0 42px rgba(255, 120, 0, 0.35);
+}
+.air-core-ring.speaking {
+  box-shadow: 0 0 70px rgba(255, 150, 20, 0.75);
+}
+.air-core-arc {
+  position: absolute;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 160, 40, 0.7);
+}
+.air-core-arc.outer {
+  inset: 4px;
+  border-style: dashed;
+  animation: spinCW 12s linear infinite;
+}
+.air-core-arc.inner {
+  inset: 22px;
+  border-top-color: #00f0ff;
+  border-left-color: transparent;
+  animation: spinCCW 6s linear infinite;
+}
+.air-core-label {
+  text-align: center;
+  color: #ffd166;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 1.5px;
+}
+.air-core-label span {
+  display: block;
+  font-size: 9px;
+  color: #67e8f9;
+  margin-top: 3px;
+}
+
+.air-orb-btn {
+  position: absolute;
+  width: 106px;
+  height: 106px;
+  border-radius: 50%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  background: radial-gradient(circle, rgba(0, 48, 72, 0.85), rgba(0, 12, 24, 0.88));
+  border: 1.5px solid rgba(0, 240, 255, 0.65);
+  color: #e0f2fe;
+  font-size: 10.5px;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: 0 0 28px rgba(0, 220, 255, 0.32);
+  backdrop-filter: blur(8px);
+}
+.air-orb-btn:hover {
+  border-color: #ffd166;
+  box-shadow: 0 0 36px rgba(255, 183, 3, 0.5);
+}
+
+.air-holo-card {
+  position: absolute;
+  width: 260px;
+  border-radius: 16px;
+  background: rgba(1, 12, 24, 0.32);
+  backdrop-filter: blur(6px);
+  border: 1px solid rgba(0, 240, 255, 0.42);
+  box-shadow: 0 0 36px rgba(0, 220, 255, 0.18);
+  padding: 6px;
+  cursor: grab;
+  transition: border-color 0.18s ease, box-shadow 0.18s ease;
+}
+.air-holo-card.spin-locked {
+  border-color: #ffd166;
+  box-shadow: 0 0 42px rgba(255, 183, 3, 0.52);
+}
+.air-holo-card.strained,
+.air-glass-card.strained {
+  border-color: #f43f5e;
+  box-shadow: 0 0 48px rgba(244, 63, 94, 0.65);
+}
+
+.air-model-webgl {
+  width: 248px;
+  height: 248px;
+  margin: 0 auto;
+}
+
+.air-card-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 4px 6px 2px;
+  font-size: 10.5px;
+  color: #a5f3fc;
+}
+
+.air-mini-btn {
+  border: 1px solid rgba(0, 240, 255, 0.4);
+  background: rgba(0, 32, 54, 0.78);
+  color: #67e8f9;
+  border-radius: 5px;
+  padding: 2px 6px;
+  font-size: 9.5px;
+  cursor: pointer;
+}
+.air-mini-btn:hover {
+  border-color: #ffd166;
+  color: #fff;
+}
+
+.air-glass-card {
+  position: absolute;
+  width: 280px;
+  border-radius: 14px;
+  padding: 12px 14px;
+  background: rgba(4, 14, 28, 0.68);
+  backdrop-filter: blur(12px);
+  border: 1px solid rgba(0, 240, 255, 0.42);
+  box-shadow: 0 8px 34px rgba(0, 0, 0, 0.55);
+  color: #e2e8f0;
+  cursor: grab;
+}
+.air-glass-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 11px;
+  color: #00f0ff;
+  margin-bottom: 6px;
+}
+.air-glass-body {
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: #cbd5e1;
+}
+
+.air-toolbar {
+  position: fixed;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 20;
+  display: flex;
+  gap: 7px;
+  flex-wrap: wrap;
+  justify-content: center;
+  padding: 8px 12px;
+  border-radius: 999px;
+  background: rgba(2, 10, 22, 0.76);
+  backdrop-filter: blur(12px);
+  border: 1px solid rgba(0, 240, 255, 0.32);
+}

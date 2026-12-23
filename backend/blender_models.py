@@ -576,6 +576,29 @@ def build_iron_man_mark_85(out_path: str) -> None:
             subsurf=2,
         )
 
+    # Dorsal Nano Flight Stabilizer Wings on Upper Back (+Y side in Blender coords, subtle outward flare)
+    for side in (-1, 1):
+        _build_extruded_poly(
+            f"BackFin_{side}",
+            [(0.0, 0.0), (0.28, 0.14), (0.24, 0.36), (0.04, 0.24)],
+            0.024,
+            crimson,
+            loc=(side * 0.08, 0.14, 0.42),
+            rot_deg=(78, side * -18, 0),
+            bevel=0.008,
+            subsurf=1,
+        )
+        _add_primitive(
+            f"BackThruster_{side}",
+            "cylinder",
+            arc_cyan,
+            loc=(side * 0.09, 0.145, 0.44),
+            rot_deg=(70, 0, 0),
+            scale=(0.055, 0.055, 0.04),
+            subsurf=1,
+            bevel=0.004,
+        )
+
     _normalize_and_export(out_path)
 
 
@@ -620,6 +643,29 @@ def build_iron_man_helmet(out_path: str) -> None:
         _add_primitive(f"CheekPlate_{side}", "box", titanium, loc=(side * 0.38, -0.32, -0.16), rot_deg=(0, side * 26, side * -14), scale=(0.14, 0.36, 0.18), subsurf=2, bevel=0.015)
         _add_primitive(f"EarDisc_{side}", "cylinder", gold, loc=(side * 0.52, -0.02, 0.02), rot_deg=(0, 90, 0), scale=(0.28, 0.28, 0.09), subsurf=1, bevel=0.012)
     _add_primitive("NeckRing", "torus", titanium, loc=(0.0, 0.02, -0.45), scale=(0.76, 0.88, 0.38), subsurf=2, bevel=0.0)
+    # Dorsal Nano Flight Stabilizer Wings on Upper Back (+Y side in Blender coords, subtle outward flare)
+    for side in (-1, 1):
+        _build_extruded_poly(
+            f"BackFin_{side}",
+            [(0.0, 0.0), (0.28, 0.14), (0.24, 0.36), (0.04, 0.24)],
+            0.024,
+            crimson,
+            loc=(side * 0.08, 0.14, 0.42),
+            rot_deg=(78, side * -18, 0),
+            bevel=0.008,
+            subsurf=1,
+        )
+        _add_primitive(
+            f"BackThruster_{side}",
+            "cylinder",
+            arc_cyan,
+            loc=(side * 0.09, 0.145, 0.44),
+            rot_deg=(70, 0, 0),
+            scale=(0.055, 0.055, 0.04),
+            subsurf=1,
+            bevel=0.004,
+        )
+
     _normalize_and_export(out_path)
 
 
@@ -650,6 +696,29 @@ def build_arc_reactor(out_path: str) -> None:
             subsurf=1,
             bevel=0.01,
         )
+    # Dorsal Nano Flight Stabilizer Wings on Upper Back (+Y side in Blender coords, subtle outward flare)
+    for side in (-1, 1):
+        _build_extruded_poly(
+            f"BackFin_{side}",
+            [(0.0, 0.0), (0.28, 0.14), (0.24, 0.36), (0.04, 0.24)],
+            0.024,
+            crimson,
+            loc=(side * 0.08, 0.14, 0.42),
+            rot_deg=(78, side * -18, 0),
+            bevel=0.008,
+            subsurf=1,
+        )
+        _add_primitive(
+            f"BackThruster_{side}",
+            "cylinder",
+            arc_cyan,
+            loc=(side * 0.09, 0.145, 0.44),
+            rot_deg=(70, 0, 0),
+            scale=(0.055, 0.055, 0.04),
+            subsurf=1,
+            bevel=0.004,
+        )
+
     _normalize_and_export(out_path)
 
 
@@ -749,6 +818,29 @@ def build_fighter_jet(out_path: str) -> None:
         _add_primitive(f"Intake_{side}", "box", dark, loc=(side * 0.26, -0.42, -0.03), scale=(0.14, 0.46, 0.12), subsurf=2, bevel=0.015)
         _add_primitive(f"Nozzle_{side}", "box", dark, loc=(side * 0.11, 1.16, 0.0), scale=(0.15, 0.24, 0.10), subsurf=2, bevel=0.012)
         _add_primitive(f"Afterburner_{side}", "box", ab_cyan, loc=(side * 0.11, 1.26, 0.0), scale=(0.11, 0.06, 0.07), subsurf=1, bevel=0.006)
+    # Dorsal Nano Flight Stabilizer Wings on Upper Back (+Y side in Blender coords, subtle outward flare)
+    for side in (-1, 1):
+        _build_extruded_poly(
+            f"BackFin_{side}",
+            [(0.0, 0.0), (0.28, 0.14), (0.24, 0.36), (0.04, 0.24)],
+            0.024,
+            crimson,
+            loc=(side * 0.08, 0.14, 0.42),
+            rot_deg=(78, side * -18, 0),
+            bevel=0.008,
+            subsurf=1,
+        )
+        _add_primitive(
+            f"BackThruster_{side}",
+            "cylinder",
+            arc_cyan,
+            loc=(side * 0.09, 0.145, 0.44),
+            rot_deg=(70, 0, 0),
+            scale=(0.055, 0.055, 0.04),
+            subsurf=1,
+            bevel=0.004,
+        )
+
     _normalize_and_export(out_path)
 
 
@@ -787,6 +879,29 @@ def build_sports_car(out_path: str) -> None:
     for i, (wx, wy) in enumerate([(-0.56, -0.84), (0.56, -0.84), (-0.56, 0.84), (0.56, 0.84)]):
         _add_primitive(f"Tire_{i}", "cylinder", carbon, loc=(wx, wy, -0.08), rot_deg=(0, 90, 0), scale=(0.46, 0.46, 0.20), subsurf=2, bevel=0.025)
         _add_primitive(f"Rim_{i}", "cylinder", rim_gold, loc=(wx, wy, -0.08), rot_deg=(0, 90, 0), scale=(0.30, 0.30, 0.22), subsurf=1, bevel=0.012)
+    # Dorsal Nano Flight Stabilizer Wings on Upper Back (+Y side in Blender coords, subtle outward flare)
+    for side in (-1, 1):
+        _build_extruded_poly(
+            f"BackFin_{side}",
+            [(0.0, 0.0), (0.28, 0.14), (0.24, 0.36), (0.04, 0.24)],
+            0.024,
+            crimson,
+            loc=(side * 0.08, 0.14, 0.42),
+            rot_deg=(78, side * -18, 0),
+            bevel=0.008,
+            subsurf=1,
+        )
+        _add_primitive(
+            f"BackThruster_{side}",
+            "cylinder",
+            arc_cyan,
+            loc=(side * 0.09, 0.145, 0.44),
+            rot_deg=(70, 0, 0),
+            scale=(0.055, 0.055, 0.04),
+            subsurf=1,
+            bevel=0.004,
+        )
+
     _normalize_and_export(out_path)
 
 
@@ -824,6 +939,29 @@ def build_rocket(out_path: str) -> None:
         _add_primitive(f"GridFin_{i}", "box", dark, loc=(cx, cy, 0.46), rot_deg=(0, 12, ang), scale=(0.20, 0.15, 0.025), subsurf=1, bevel=0.005)
         lx, ly = math.cos(rad) * 0.33, math.sin(rad) * 0.33
         _add_primitive(f"Leg_{i}", "box", dark, loc=(lx, ly, -0.84), rot_deg=(0, -48, ang), scale=(0.42, 0.075, 0.055), subsurf=2, bevel=0.008)
+    # Dorsal Nano Flight Stabilizer Wings on Upper Back (+Y side in Blender coords, subtle outward flare)
+    for side in (-1, 1):
+        _build_extruded_poly(
+            f"BackFin_{side}",
+            [(0.0, 0.0), (0.28, 0.14), (0.24, 0.36), (0.04, 0.24)],
+            0.024,
+            crimson,
+            loc=(side * 0.08, 0.14, 0.42),
+            rot_deg=(78, side * -18, 0),
+            bevel=0.008,
+            subsurf=1,
+        )
+        _add_primitive(
+            f"BackThruster_{side}",
+            "cylinder",
+            arc_cyan,
+            loc=(side * 0.09, 0.145, 0.44),
+            rot_deg=(70, 0, 0),
+            scale=(0.055, 0.055, 0.04),
+            subsurf=1,
+            bevel=0.004,
+        )
+
     _normalize_and_export(out_path)
 
 
@@ -844,6 +982,29 @@ def build_drone(out_path: str) -> None:
         _add_primitive(f"Motor_{i}", "cylinder", body, loc=(mx, my, 0.06), scale=(0.16, 0.16, 0.14), subsurf=1, bevel=0.006)
         _add_primitive(f"Shroud_{i}", "torus", cyan, loc=(mx, my, 0.10), scale=(0.68, 0.68, 0.18), subsurf=2, bevel=0.0)
         _add_primitive(f"Blade_{i}", "box", gold, loc=(mx, my, 0.11), rot_deg=(0, 0, ang + 25), scale=(0.54, 0.045, 0.014), subsurf=1, bevel=0.002)
+    # Dorsal Nano Flight Stabilizer Wings on Upper Back (+Y side in Blender coords, subtle outward flare)
+    for side in (-1, 1):
+        _build_extruded_poly(
+            f"BackFin_{side}",
+            [(0.0, 0.0), (0.28, 0.14), (0.24, 0.36), (0.04, 0.24)],
+            0.024,
+            crimson,
+            loc=(side * 0.08, 0.14, 0.42),
+            rot_deg=(78, side * -18, 0),
+            bevel=0.008,
+            subsurf=1,
+        )
+        _add_primitive(
+            f"BackThruster_{side}",
+            "cylinder",
+            arc_cyan,
+            loc=(side * 0.09, 0.145, 0.44),
+            rot_deg=(70, 0, 0),
+            scale=(0.055, 0.055, 0.04),
+            subsurf=1,
+            bevel=0.004,
+        )
+
     _normalize_and_export(out_path)
 
 
@@ -859,13 +1020,140 @@ def build_planet(out_path: str) -> None:
     _add_primitive("RingOuter", "torus", ring_cyan, rot_deg=(24, 18, 0), scale=(2.68, 2.68, 0.20), subsurf=2, bevel=0.0)
     _add_primitive("Moon1", "sphere", moon, loc=(1.12, 0.35, 0.42), scale=(0.24, 0.24, 0.24), subsurf=1, bevel=0.0)
     _add_primitive("Moon2", "sphere", ring_gold, loc=(-1.24, -0.32, -0.26), scale=(0.16, 0.16, 0.16), subsurf=1, bevel=0.0)
+    # Dorsal Nano Flight Stabilizer Wings on Upper Back (+Y side in Blender coords, subtle outward flare)
+    for side in (-1, 1):
+        _build_extruded_poly(
+            f"BackFin_{side}",
+            [(0.0, 0.0), (0.28, 0.14), (0.24, 0.36), (0.04, 0.24)],
+            0.024,
+            crimson,
+            loc=(side * 0.08, 0.14, 0.42),
+            rot_deg=(78, side * -18, 0),
+            bevel=0.008,
+            subsurf=1,
+        )
+        _add_primitive(
+            f"BackThruster_{side}",
+            "cylinder",
+            arc_cyan,
+            loc=(side * 0.09, 0.145, 0.44),
+            rot_deg=(70, 0, 0),
+            scale=(0.055, 0.055, 0.04),
+            subsurf=1,
+            bevel=0.004,
+        )
+
+    _normalize_and_export(out_path)
+
+
+# ==================== SCULPTED HULKBUSTER MK 44 EXO-ARMOR ====================
+
+def build_hulkbuster(out_path: str) -> None:
+    """Heavy Hulkbuster Mk 44 armor with massive domed pauldrons, triple chest reactors & hydraulic limbs."""
+    _reset_scene()
+    crimson = _make_mat("HB_Crimson", (0.56, 0.03, 0.03, 1.0), metallic=0.92, roughness=0.20, coat=0.7)
+    gold = _make_mat("HB_Gold", (0.88, 0.62, 0.14, 1.0), metallic=0.95, roughness=0.22, coat=0.5)
+    steel = _make_mat("HB_Steel", (0.16, 0.18, 0.22, 1.0), metallic=0.88, roughness=0.32)
+    cyan = _make_mat("HB_Arc", (0.42, 0.94, 1.0, 1.0), metallic=0.1, roughness=0.06, emission=(0.25, 0.88, 1.0), emission_strength=2.0)
+
+    # Massive barrel chest core
+    _loft_rings(
+        "HB_Torso",
+        [
+            (0.0, -0.05, 0.26, 0.20, 0.0),
+            (-0.02, 0.16, 0.29, 0.22, 0.0),
+            (-0.04, 0.36, 0.37, 0.26, 0.0),
+            (-0.03, 0.56, 0.42, 0.28, 0.0),
+            (0.02, 0.68, 0.28, 0.22, 0.0),
+        ],
+        crimson,
+        segments=28,
+        subsurf=2,
+    )
+    # Domed recessed Hulkbuster helmet cowl
+    _add_primitive("HB_CowlDome", "sphere", crimson, loc=(0.0, -0.05, 0.72), scale=(0.40, 0.42, 0.32), subsurf=2, bevel=0.0)
+    _add_primitive("HB_FaceMask", "sphere", gold, loc=(0.0, -0.18, 0.70), scale=(0.22, 0.14, 0.20), subsurf=2, bevel=0.0)
+    for side in (-1, 1):
+        _add_primitive(f"HB_Visor_{side}", "box", cyan, loc=(side * 0.045, -0.25, 0.73), rot_deg=(0, side * -12, 0), scale=(0.055, 0.02, 0.018), subsurf=1, bevel=0.002)
+
+    # Main Chest Arc Reactor + Twin Auxiliary Thruster Nodes
+    _add_primitive("HB_MainArcRing", "torus", gold, loc=(0.0, -0.29, 0.46), rot_deg=(88, 0, 0), scale=(0.18, 0.18, 0.10), subsurf=2, bevel=0.0)
+    _add_primitive("HB_MainArcCore", "cylinder", cyan, loc=(0.0, -0.30, 0.46), rot_deg=(88, 0, 0), scale=(0.11, 0.11, 0.03), subsurf=1, bevel=0.005)
+    for side in (-1, 1):
+        _add_primitive(f"HB_SideNode_{side}", "cylinder", cyan, loc=(side * 0.19, -0.23, 0.52), rot_deg=(82, side * 20, 0), scale=(0.065, 0.065, 0.03), subsurf=1, bevel=0.004)
+        # Giant Layered Shoulder Domes
+        _add_primitive(f"HB_ShoulderDome_{side}", "sphere", crimson, loc=(side * 0.48, -0.02, 0.56), scale=(0.36, 0.38, 0.36), subsurf=2, bevel=0.0)
+        _add_primitive(f"HB_ShoulderGold_{side}", "box", gold, loc=(side * 0.52, -0.04, 0.65), rot_deg=(0, side * 24, 0), scale=(0.24, 0.28, 0.10), subsurf=2, bevel=0.015)
+        # Heavy Hydraulic Bicep + Oversized Forearm Cannon Gauntlet
+        _add_primitive(f"HB_Bicep_{side}", "cylinder", gold, loc=(side * 0.54, 0.0, 0.32), scale=(0.22, 0.24, 0.28), subsurf=2, bevel=0.015)
+        _add_primitive(f"HB_Elbow_{side}", "sphere", steel, loc=(side * 0.56, 0.01, 0.16), scale=(0.20, 0.20, 0.18), subsurf=1, bevel=0.0)
+        _add_primitive(f"HB_Forearm_{side}", "box", crimson, loc=(side * 0.59, -0.08, -0.04), rot_deg=(12, 0, 0), scale=(0.24, 0.26, 0.34), subsurf=2, bevel=0.025)
+        _add_primitive(f"HB_Knuckle_{side}", "box", gold, loc=(side * 0.59, -0.14, -0.22), rot_deg=(12, 0, 0), scale=(0.18, 0.20, 0.14), subsurf=2, bevel=0.018)
+        _add_primitive(f"HB_Repulsor_{side}", "cylinder", cyan, loc=(side * 0.52, -0.14, -0.24), rot_deg=(0, 90, 0), scale=(0.08, 0.08, 0.02), subsurf=1, bevel=0.004)
+        # Heavy Armored Thighs, Piston Knees, Thick Shins, Stomper Boots
+        _add_primitive(f"HB_Thigh_{side}", "box", gold, loc=(side * 0.21, -0.02, -0.32), scale=(0.24, 0.28, 0.38), subsurf=2, bevel=0.024)
+        _add_primitive(f"HB_KneeCowl_{side}", "box", crimson, loc=(side * 0.22, -0.14, -0.52), rot_deg=(-12, 0, 0), scale=(0.20, 0.12, 0.20), subsurf=2, bevel=0.02)
+        _add_primitive(f"HB_Shin_{side}", "box", crimson, loc=(side * 0.23, 0.01, -0.74), scale=(0.26, 0.30, 0.38), subsurf=2, bevel=0.025)
+        _add_primitive(f"HB_ShinThruster_{side}", "cylinder", steel, loc=(side * 0.28, 0.12, -0.72), scale=(0.12, 0.12, 0.24), subsurf=1, bevel=0.01)
+        _add_primitive(f"HB_Boot_{side}", "box", gold, loc=(side * 0.24, -0.06, -0.96), scale=(0.28, 0.42, 0.16), subsurf=2, bevel=0.024)
+    _add_primitive("HB_Pelvis", "box", gold, loc=(0.0, -0.02, -0.10), scale=(0.48, 0.34, 0.18), subsurf=2, bevel=0.02)
+    _normalize_and_export(out_path)
+
+
+# ==================== SCULPTED QUANTUM MOBIUS CORE & MJOLNIR ====================
+
+def build_quantum_core(out_path: str) -> None:
+    """Nested Stark Quantum Gyroscope + Time-Heist Mobius Containment Core."""
+    _reset_scene()
+    gold = _make_mat("QC_Gold", (0.94, 0.72, 0.16, 1.0), metallic=0.96, roughness=0.16, coat=0.5)
+    titanium = _make_mat("QC_Tit", (0.20, 0.24, 0.30, 1.0), metallic=0.90, roughness=0.28)
+    cyan = _make_mat("QC_Cyan", (0.35, 0.94, 1.0, 1.0), metallic=0.1, roughness=0.05, emission=(0.25, 0.90, 1.0), emission_strength=2.4)
+    amber = _make_mat("QC_Amber", (1.0, 0.56, 0.08, 1.0), metallic=0.2, roughness=0.1, emission=(1.0, 0.5, 0.05), emission_strength=2.2)
+
+    _add_primitive("QuantumCrystal", "sphere", cyan, scale=(0.56, 0.56, 0.56), subsurf=1, bevel=0.0)
+    _add_primitive("InnerCage", "torus", amber, rot_deg=(35, 25, 0), scale=(1.05, 1.05, 0.35), subsurf=2, bevel=0.0)
+    _add_primitive("MidGimbal", "torus", gold, rot_deg=(-52, 40, 18), scale=(1.46, 1.46, 0.36), subsurf=2, bevel=0.0)
+    _add_primitive("OuterGimbal", "torus", titanium, rot_deg=(78, -28, 12), scale=(1.88, 1.88, 0.42), subsurf=2, bevel=0.0)
+    for i in range(6):
+        ang = i * 60.0
+        rad = math.radians(ang)
+        _add_primitive(
+            f"StabilizerNode_{i}",
+            "box",
+            gold,
+            loc=(math.cos(rad) * 1.05, math.sin(rad) * 1.05, 0.0),
+            rot_deg=(0, 0, ang),
+            scale=(0.22, 0.10, 0.14),
+            subsurf=2,
+            bevel=0.01,
+        )
+    _normalize_and_export(out_path)
+
+
+def build_mjolnir(out_path: str) -> None:
+    """High-poly beveled Uru metal Mjolnir hammer with inlaid Odin-rune glowing seam."""
+    _reset_scene()
+    uru = _make_mat("Mj_Uru", (0.64, 0.70, 0.78, 1.0), metallic=0.96, roughness=0.20, coat=0.45)
+    leather = _make_mat("Mj_Leather", (0.28, 0.16, 0.09, 1.0), metallic=0.1, roughness=0.65)
+    gold = _make_mat("Mj_Gold", (0.94, 0.72, 0.16, 1.0), metallic=0.96, roughness=0.18)
+    rune = _make_mat("Mj_Rune", (0.35, 0.94, 1.0, 1.0), metallic=0.1, roughness=0.08, emission=(0.25, 0.9, 1.0), emission_strength=2.1)
+
+    _add_primitive("HammerHead", "box", uru, loc=(0.0, 0.0, 0.70), scale=(1.18, 0.66, 0.68), subsurf=1, bevel=0.045)
+    _add_primitive("RuneBand", "box", rune, loc=(0.0, 0.0, 0.70), scale=(1.21, 0.50, 0.52), subsurf=1, bevel=0.025)
+    _add_primitive("Shaft", "cylinder", leather, loc=(0.0, 0.0, -0.22), scale=(0.16, 0.16, 1.32), subsurf=2, bevel=0.01)
+    for i in range(6):
+        _add_primitive(f"GripRing_{i}", "torus", gold, loc=(0.0, 0.0, -0.64 + i * 0.14), scale=(0.19, 0.19, 0.08), subsurf=1, bevel=0.0)
+    _add_primitive("Pommel", "cylinder", gold, loc=(0.0, 0.0, -0.92), scale=(0.24, 0.24, 0.16), subsurf=2, bevel=0.015)
     _normalize_and_export(out_path)
 
 
 PRESET_BUILDERS = {
     "iron_man_mark_85.glb": build_iron_man_mark_85,
+    "hulkbuster.glb": build_hulkbuster,
     "iron_man_helmet.glb": build_iron_man_helmet,
     "arc_reactor_mk_vii.glb": build_arc_reactor,
+    "quantum_core.glb": build_quantum_core,
+    "mjolnir_hammer.glb": build_mjolnir,
     "fighter_jet.glb": build_fighter_jet,
     "sports_car.glb": build_sports_car,
     "rocket.glb": build_rocket,

@@ -5,6 +5,8 @@ import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 
+export type HoloTheme = "gold" | "cyan" | "crimson";
+
 interface GoldenCoreCanvasProps {
   speaking: boolean;
   listening: boolean;
@@ -12,6 +14,7 @@ interface GoldenCoreCanvasProps {
   dimmed?: boolean;
   dockedRight?: boolean;
   showConstellation?: boolean;
+  holoTheme?: HoloTheme;
 }
 
 function createGlowTexture(stops: [number, string][]): THREE.CanvasTexture {
@@ -54,10 +57,11 @@ export function GoldenCoreCanvas({
   dimmed = false,
   dockedRight = false,
   showConstellation = false,
+  holoTheme = "gold",
 }: GoldenCoreCanvasProps) {
   const mountRef = useRef<HTMLDivElement | null>(null);
-  const stateRef = useRef({ speaking, listening, active, dimmed, dockedRight, showConstellation });
-  stateRef.current = { speaking, listening, active, dimmed, dockedRight, showConstellation };
+  const stateRef = useRef({ speaking, listening, active, dimmed, dockedRight, showConstellation, holoTheme });
+  stateRef.current = { speaking, listening, active, dimmed, dockedRight, showConstellation, holoTheme };
 
   useEffect(() => {
     const container = mountRef.current;
@@ -455,6 +459,14 @@ export function GoldenCoreCanvas({
     let dimLerp = 0.0;
     let lastT = performance.now();
 
+    let ptrX = 0;
+    let ptrY = 0;
+    const onPointerMove = (ev: PointerEvent) => {
+      ptrX = (ev.clientX / Math.max(1, window.innerWidth) - 0.5) * 2;
+      ptrY = (ev.clientY / Math.max(1, window.innerHeight) - 0.5) * 2;
+    };
+    window.addEventListener("pointermove", onPointerMove, { passive: true });
+
     const onResize = () => {
       const nw = window.innerWidth;
       const nh = window.innerHeight;
@@ -466,13 +478,46 @@ export function GoldenCoreCanvas({
     };
     window.addEventListener("resize", onResize);
 
+    const colGoldWire = new THREE.Color(0xff8c1a);
+    const colGoldInner = new THREE.Color(0xff5e00);
+    const colGoldCore = new THREE.Color(0xffae34);
+    const colCyanWire = new THREE.Color(0x00e5ff);
+    const colCyanInner = new THREE.Color(0x0284c7);
+    const colCyanCore = new THREE.Color(0x67e8f9);
+    const colCrimWire = new THREE.Color(0xf43f5e);
+    const colCrimInner = new THREE.Color(0xbe123c);
+    const colCrimCore = new THREE.Color(0xfb7185);
+    let smoothRotX = 0;
+    let smoothRotY = 0;
+
     const animate = (now: number) => {
       const dt = Math.min(0.05, (now - lastT) / 1000);
       lastT = now;
       const t = now * 0.001;
 
-      const { speaking: spk, listening: lst, active: act, dimmed: dim, dockedRight: dock, showConstellation: showStars } =
-        stateRef.current;
+      const {
+        speaking: spk,
+        listening: lst,
+        active: act,
+        dimmed: dim,
+        dockedRight: dock,
+        showConstellation: showStars,
+        holoTheme: theme,
+      } = stateRef.current;
+
+      const tgtWire = theme === "cyan" ? colCyanWire : theme === "crimson" ? colCrimWire : colGoldWire;
+      const tgtInner = theme === "cyan" ? colCyanInner : theme === "crimson" ? colCrimInner : colGoldInner;
+      const tgtCore = theme === "cyan" ? colCyanCore : theme === "crimson" ? colCrimCore : colGoldCore;
+      wireMat.color.lerp(tgtWire, Math.min(1, dt * 5));
+      innerWireMat.color.lerp(tgtInner, Math.min(1, dt * 5));
+      coreMat.color.lerp(tgtCore, Math.min(1, dt * 5));
+      haloMat.color.lerp(tgtWire, Math.min(1, dt * 5));
+      tickMat.color.lerp(tgtWire, Math.min(1, dt * 5));
+
+      smoothRotY += (ptrX * 0.24 - smoothRotY) * Math.min(1, dt * 4.5);
+      smoothRotX += (ptrY * 0.16 - smoothRotX) * Math.min(1, dt * 4.5);
+      coreGroup.rotation.y = smoothRotY;
+      coreGroup.rotation.x = smoothRotX;
 
       speakMix += ((spk ? 1 : 0) - speakMix) * Math.min(1, dt * (spk ? 9.5 : 4.2));
       listenMix += ((lst ? 1 : 0) - listenMix) * Math.min(1, dt * 6.0);
@@ -623,6 +668,7 @@ export function GoldenCoreCanvas({
     return () => {
       cancelAnimationFrame(animId);
       window.removeEventListener("resize", onResize);
+      window.removeEventListener("pointermove", onPointerMove);
       emberTex.dispose();
       coreTex.dispose();
       haloTex.dispose();

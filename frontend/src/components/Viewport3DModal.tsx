@@ -7,12 +7,23 @@ import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
-import { Box, FolderOpen, Grid, RotateCcw, Sparkles, Upload, Wand2, X } from "lucide-react";
+import { Box, FolderOpen, Grid, Hand, Layers, RotateCcw, Sparkles, Upload, Wand2, X } from "lucide-react";
+import { audioFx } from "../utils/audioFx";
+import {
+  analyzeSingleHand,
+  createHandFilterState,
+  drawCyberHandOverlay,
+  getSharedHandLandmarker,
+  HandFilterState,
+  startResilientCamera,
+} from "../utils/handTracker";
 
-type RenderMode = "gold_holo" | "cyan_holo" | "armor";
+export type RenderMode = "gold_holo" | "cyan_holo" | "crimson_holo" | "wireframe" | "armor";
 
 interface Viewport3DModalProps {
   modelName: string;
+  initialMode?: RenderMode;
+  externalExplode?: number;
   speaking?: boolean;
   onClose: () => void;
 }
@@ -410,12 +421,48 @@ function createFresnelHologramMaterial(hexColor: number, uniforms: { uTime: { va
   });
 }
 
-export function Viewport3DModal({ modelName, speaking = false, onClose }: Viewport3DModalProps) {
+function createBeamAlphaTex(): THREE.CanvasTexture {
+  const c = document.createElement("canvas");
+  c.width = 4;
+  c.height = 128;
+  const ctx = c.getContext("2d")!;
+  ctx.fillStyle = "#000000";
+  ctx.fillRect(0, 0, 4, 128);
+  const g = ctx.createLinearGradient(0, 0, 0, 128);
+  g.addColorStop(0.0, "#000000");
+  g.addColorStop(0.32, "#141414");
+  g.addColorStop(0.78, "#454545");
+  g.addColorStop(0.94, "#686868");
+  g.addColorStop(1.0, "#000000");
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 4, 128);
+  const t = new THREE.CanvasTexture(c);
+  t.needsUpdate = true;
+  return t;
+}
+
+interface ExplodePart {
+  mesh: THREE.Mesh;
+  home: THREE.Vector3;
+  dir: THREE.Vector3;
+  lag: number;
+}
+
+export function Viewport3DModal({
+  modelName,
+  initialMode,
+  externalExplode,
+  speaking = false,
+  onClose,
+}: Viewport3DModalProps) {
   const [selectedModel, setSelectedModel] = useState(modelName);
-  const [renderMode, setRenderMode] = useState<RenderMode>("armor");
+  const [renderMode, setRenderMode] = useState<RenderMode>(initialMode || "armor");
   const [showGrid, setShowGrid] = useState(true);
   const [autoRotate, setAutoRotate] = useState(true);
   const [showHud, setShowHud] = useState(true);
+  const [explodeAmt, setExplodeAmt] = useState(externalExplode ?? 0);
+  const [handCamOn, setHandCamOn] = useState(false);
+  const [handCamStatus, setHandCamStatus] = useState("");
   const [telemetry, setTelemetry] = useState({ yaw: "0.00", pitch: "1.42", dist: "4.65" });
   const [genPrompt, setGenPrompt] = useState("");
   const [generating, setGenerating] = useState(false);
@@ -424,6 +471,8 @@ export function Viewport3DModal({ modelName, speaking = false, onClose }: Viewpo
   const [actionMsg, setActionMsg] = useState("");
 
   const mountRef = useRef<HTMLDivElement | null>(null);
+  const pipVideoRef = useRef<HTMLVideoElement | null>(null);
+  const pipCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const sceneRef = useRef<{
     scene: THREE.Scene;
     modelGroup: THREE.Group;
@@ -431,16 +480,26 @@ export function Viewport3DModal({ modelName, speaking = false, onClose }: Viewpo
     controls: OrbitControls;
     camera: THREE.PerspectiveCamera;
     originalMats: WeakMap<THREE.Mesh, THREE.Material | THREE.Material[]>;
+    explodeParts: ExplodePart[];
+    explodeCurrent: number;
     edgeOverlays: THREE.LineSegments[];
     sharedUniforms: { uTime: { value: number }; uScanY: { value: number } };
   } | null>(null);
 
-  const optsRef = useRef({ renderMode, showGrid, autoRotate, speaking });
-  optsRef.current = { renderMode, showGrid, autoRotate, speaking };
+  const optsRef = useRef({ renderMode, showGrid, autoRotate, speaking, explodeAmt });
+  optsRef.current = { renderMode, showGrid, autoRotate, speaking, explodeAmt };
 
   useEffect(() => {
     setSelectedModel(modelName);
   }, [modelName]);
+
+  useEffect(() => {
+    if (initialMode) setRenderMode(initialMode);
+  }, [initialMode]);
+
+  useEffect(() => {
+    if (typeof externalExplode === "number") setExplodeAmt(externalExplode);
+  }, [externalExplode]);
 
   async function refreshModelsList() {
     try {
@@ -556,6 +615,21 @@ export function Viewport3DModal({ modelName, speaking = false, onClose }: Viewpo
     scanRing.rotation.x = Math.PI * 0.5;
     gridGroup.add(scanRing);
 
+    // Volumetric Hologram Projector Beam shining up from emitter rings
+    const beamTex = createBeamAlphaTex();
+    const beamConeMat = new THREE.MeshBasicMaterial({
+      color: 0x00e5ff,
+      alphaMap: beamTex,
+      transparent: true,
+      opacity: 0.24,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const beamCone = new THREE.Mesh(new THREE.CylinderGeometry(1.85, 0.72, 2.55, 48, 1, true), beamConeMat);
+    beamCone.position.y = -0.14;
+    gridGroup.add(beamCone);
+
     // 240 Rising Hologram Emitter Particles around suit
     const pCount = 240;
     const pPos = new Float32Array(pCount * 3);
@@ -592,6 +666,8 @@ export function Viewport3DModal({ modelName, speaking = false, onClose }: Viewpo
       controls,
       camera,
       originalMats,
+      explodeParts: [],
+      explodeCurrent: 0,
       edgeOverlays: [],
       sharedUniforms,
     };
@@ -603,7 +679,7 @@ export function Viewport3DModal({ modelName, speaking = false, onClose }: Viewpo
       const dt = Math.min(0.05, (now - lastT) / 1000);
       lastT = now;
       const t = now * 0.001;
-      const { autoRotate: rot, showGrid: grid, renderMode: mode, speaking: spk } = optsRef.current;
+      const { autoRotate: rot, showGrid: grid, renderMode: mode, speaking: spk, explodeAmt: tgtEx } = optsRef.current;
 
       sharedUniforms.uTime.value = t;
       const scanY = Math.sin(t * (spk ? 2.4 : 1.35)) * 1.55;
@@ -615,10 +691,30 @@ export function Viewport3DModal({ modelName, speaking = false, onClose }: Viewpo
 
       gridGroup.visible = grid;
       scanRing.position.y = scanY;
-      const holoCol = mode === "cyan_holo" ? 0x00f0ff : 0xffd000;
+      const holoCol =
+        mode === "cyan_holo" || mode === "wireframe"
+          ? 0x00f0ff
+          : mode === "crimson_holo"
+          ? 0xf43f5e
+          : 0xff9d1a;
       scanRingMat.color.setHex(holoCol);
+      beamConeMat.color.setHex(holoCol);
+      beamConeMat.opacity = mode === "armor" ? 0.055 : 0.11;
       pMat.color.setHex(holoCol);
       pMat.opacity = spk ? 0.95 : 0.72;
+
+      // Smooth mechanical staggered Explode / Assemble animation
+      const curCtx = sceneRef.current;
+      if (curCtx && curCtx.explodeParts.length) {
+        curCtx.explodeCurrent += (tgtEx - curCtx.explodeCurrent) * Math.min(1, dt * 6.5);
+        const exVal = curCtx.explodeCurrent;
+        if (exVal > 0.001 || Math.abs(tgtEx - exVal) > 0.001) {
+          for (const part of curCtx.explodeParts) {
+            const eff = Math.max(0, Math.min(1, (exVal - part.lag) / Math.max(0.25, 1 - part.lag)));
+            part.mesh.position.copy(part.home).addScaledVector(part.dir, eff * 0.56);
+          }
+        }
+      }
 
       floorRings.forEach((fr, idx) => {
         fr.rotation.z += dt * (idx % 2 === 0 ? 0.45 : -0.35) * (spk ? 2.5 : 1.0);
@@ -657,6 +753,7 @@ export function Viewport3DModal({ modelName, speaking = false, onClose }: Viewpo
     return () => {
       cancelAnimationFrame(animId);
       controls.dispose();
+      beamTex.dispose();
       envTex.dispose();
       pmrem.dispose();
       composer?.dispose();
@@ -664,6 +761,46 @@ export function Viewport3DModal({ modelName, speaking = false, onClose }: Viewpo
       sceneRef.current = null;
     };
   }, []);
+
+  function prepareExplodeRig(ctx: NonNullable<typeof sceneRef.current>, root: THREE.Object3D) {
+    root.updateMatrixWorld(true);
+    const parts: ExplodePart[] = [];
+    const pb = new THREE.Box3();
+    const pc = new THREE.Vector3();
+    const rootCenter = new THREE.Vector3();
+    new THREE.Box3().setFromObject(root).getCenter(rootCenter);
+
+    root.traverse((obj) => {
+      if (!(obj as THREE.Mesh).isMesh) return;
+      const m = obj as THREE.Mesh;
+      try {
+        pb.setFromObject(m);
+      } catch {
+        return;
+      }
+      if (pb.isEmpty()) return;
+      pb.getCenter(pc);
+      const dir = pc.clone().sub(rootCenter);
+      if (dir.length() < 0.02) dir.set(0, 1, 0);
+      else dir.normalize();
+      // Transform world dir to parent's local scale cleanly
+      const scaleInv = root.scale.x || 1;
+      dir.divideScalar(scaleInv);
+      parts.push({
+        mesh: m,
+        home: m.position.clone(),
+        dir,
+        lag: pb.getSize(new THREE.Vector3()).length(),
+      });
+    });
+    // Sort large panels outward first, smaller subassemblies trailing slightly
+    parts.sort((a, b) => b.lag - a.lag);
+    parts.forEach((p, idx) => {
+      p.lag = parts.length > 1 ? (0.32 * idx) / (parts.length - 1) : 0;
+    });
+    ctx.explodeParts = parts;
+    ctx.explodeCurrent = 0;
+  }
 
   function applyModeToScene(
     ctx: NonNullable<typeof sceneRef.current>,
@@ -677,6 +814,16 @@ export function Viewport3DModal({ modelName, speaking = false, onClose }: Viewpo
         ? createFresnelHologramMaterial(0xff8c1a, ctx.sharedUniforms)
         : mode === "cyan_holo"
         ? createFresnelHologramMaterial(0x00e5ff, ctx.sharedUniforms)
+        : mode === "crimson_holo"
+        ? createFresnelHologramMaterial(0xf43f5e, ctx.sharedUniforms)
+        : mode === "wireframe"
+        ? new THREE.MeshBasicMaterial({
+            color: 0x38bdf8,
+            wireframe: true,
+            transparent: true,
+            opacity: 0.15,
+            depthWrite: false,
+          })
         : null;
 
     ctx.modelGroup.traverse((obj) => {
@@ -725,6 +872,7 @@ export function Viewport3DModal({ modelName, speaking = false, onClose }: Viewpo
           }
         });
         ctx.modelGroup.add(root);
+        prepareExplodeRig(ctx, root);
         applyModeToScene(ctx, optsRef.current.renderMode);
         if (revokeAfter) URL.revokeObjectURL(url);
       },
@@ -748,7 +896,11 @@ export function Viewport3DModal({ modelName, speaking = false, onClose }: Viewpo
     }
 
     const low = selectedModel.toLowerCase();
-    const builtinUrl = low.includes("arc")
+    const builtinUrl = low.includes("hulkbuster")
+      ? "/api/generated/models/hulkbuster.glb"
+      : low.includes("quantum")
+      ? "/api/generated/models/quantum_core.glb"
+      : low.includes("arc")
       ? "/api/generated/models/arc_reactor_mk_vii.glb"
       : low.includes("helmet")
       ? "/api/generated/models/iron_man_helmet.glb"
@@ -774,11 +926,128 @@ export function Viewport3DModal({ modelName, speaking = false, onClose }: Viewpo
         }
       });
       cur.modelGroup.add(built);
+      prepareExplodeRig(cur, built);
       applyModeToScene(cur, optsRef.current.renderMode);
     };
 
     loadGlbUrl(builtinUrl, false, loadFallbackProcedural);
   }, [selectedModel]);
+
+  // Barehands Webcam Hand Control inside 3D Viewport
+  useEffect(() => {
+    if (!handCamOn) {
+      if (pipVideoRef.current?.srcObject) {
+        (pipVideoRef.current.srcObject as MediaStream).getTracks().forEach((t) => t.stop());
+        pipVideoRef.current.srcObject = null;
+      }
+      setHandCamStatus("");
+      return;
+    }
+
+    let cancelled = false;
+    let rafId = 0;
+    const filters: [HandFilterState, HandFilterState] = [createHandFilterState(), createHandFilterState()];
+    let lastVidTime = -1;
+    let prevPinchPos: { x: number; y: number } | null = null;
+    let prevTwoDist: number | null = null;
+    let clawHoldStart = 0;
+
+    (async () => {
+      try {
+        setHandCamStatus("Initializing camera & MediaPipe...");
+        const vid = pipVideoRef.current;
+        if (!vid) return;
+        const { label } = await startResilientCamera(vid, localStorage.getItem("jarvis-cam-id"));
+        if (cancelled) return;
+        const landmarker = await getSharedHandLandmarker();
+        if (cancelled) return;
+        setHandCamStatus(`Live: ${label.slice(0, 22)}`);
+
+        const step = () => {
+          if (cancelled) return;
+          const v = pipVideoRef.current;
+          const c = pipCanvasRef.current;
+          if (v && c && v.readyState >= 2 && v.currentTime !== lastVidTime) {
+            lastVidTime = v.currentTime;
+            const res = landmarker.detectForVideo(v, performance.now());
+            const ctx2 = c.getContext("2d");
+            if (ctx2) {
+              ctx2.clearRect(0, 0, c.width, c.height);
+              const hands = (res.landmarks || []).slice(0, 2).map((lms, idx) =>
+                analyzeSingleHand(idx, lms, c.width, c.height, v.videoWidth, v.videoHeight, filters[idx], performance.now())
+              );
+              drawCyberHandOverlay(ctx2, hands, c.width, c.height, v.videoWidth, v.videoHeight);
+
+              const sceneCtx = sceneRef.current;
+              if (sceneCtx) {
+                const pinchedHands = hands.filter((h) => h.pinched);
+                if (pinchedHands.length === 2) {
+                  const d = Math.hypot(
+                    pinchedHands[0].screenX - pinchedHands[1].screenX,
+                    pinchedHands[0].screenY - pinchedHands[1].screenY
+                  );
+                  if (prevTwoDist !== null) {
+                    const delta = (prevTwoDist - d) * 0.04;
+                    const dir = sceneCtx.camera.position.clone().sub(sceneCtx.controls.target);
+                    const newLen = Math.max(2.1, Math.min(9.5, dir.length() + delta));
+                    dir.setLength(newLen);
+                    sceneCtx.camera.position.copy(sceneCtx.controls.target).add(dir);
+                  }
+                  prevTwoDist = d;
+                  prevPinchPos = null;
+                } else if (pinchedHands.length === 1) {
+                  prevTwoDist = null;
+                  const h = pinchedHands[0];
+                  if (prevPinchPos) {
+                    const dx = h.screenX - prevPinchPos.x;
+                    const dy = h.screenY - prevPinchPos.y;
+                    const offset = sceneCtx.camera.position.clone().sub(sceneCtx.controls.target);
+                    const sph = new THREE.Spherical().setFromVector3(offset);
+                    sph.theta -= dx * 0.028;
+                    sph.phi = Math.max(0.25, Math.min(Math.PI - 0.25, sph.phi - dy * 0.022));
+                    offset.setFromSpherical(sph);
+                    sceneCtx.camera.position.copy(sceneCtx.controls.target).add(offset);
+                    sceneCtx.controls.update();
+                  }
+                  prevPinchPos = { x: h.screenX, y: h.screenY };
+                } else {
+                  prevPinchPos = null;
+                  prevTwoDist = null;
+                }
+
+                // Claw triggers Exploded Schematic View cleanly
+                const anyClaw = hands.some((h) => h.claw);
+                if (anyClaw) {
+                  if (!clawHoldStart) clawHoldStart = performance.now();
+                  if (performance.now() - clawHoldStart > 450) {
+                    setExplodeAmt((cur) => (cur < 0.5 ? 1 : cur));
+                    audioFx.playSnapPull();
+                    clawHoldStart = performance.now() + 1200;
+                  }
+                } else {
+                  clawHoldStart = 0;
+                }
+              }
+            }
+          }
+          rafId = requestAnimationFrame(step);
+        };
+        rafId = requestAnimationFrame(step);
+      } catch (err) {
+        if (!cancelled) {
+          setHandCamStatus(err instanceof Error ? err.message : "Camera permission denied or missing");
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(rafId);
+      if (pipVideoRef.current?.srcObject) {
+        (pipVideoRef.current.srcObject as MediaStream).getTracks().forEach((t) => t.stop());
+      }
+    };
+  }, [handCamOn]);
 
   // Apply Yellow-Gold Fresnel Hologram, Cyan Hologram, or Full Armor PBR mode
   useEffect(() => {
@@ -866,10 +1135,21 @@ export function Viewport3DModal({ modelName, speaking = false, onClose }: Viewpo
               <>
                 <div className="holo-hud-top mono">
                   <span>// JARVIS HUD V8.5.0 · CORE_TEMP: 43.9°C</span>
-                  <span>// DIAGNOSTIC OVERLAY · {renderMode === "gold_holo" ? "GOLD HOLO" : renderMode === "cyan_holo" ? "CYAN HOLO" : "ARMOR PBR"}</span>
+                  <span>
+                    // {renderMode.replace("_", " ").toUpperCase()}
+                    {explodeAmt > 0.05 ? ` · EXPLODED ${Math.round(explodeAmt * 100)}%` : ""}
+                  </span>
                 </div>
                 <div className="holo-scan-overlay" />
               </>
+            )}
+
+            {handCamOn && (
+              <div className="holo-pip-box">
+                <video ref={pipVideoRef} autoPlay playsInline muted className="holo-pip-video" />
+                <canvas ref={pipCanvasRef} width={180} height={108} className="holo-pip-canvas" />
+                <div className="holo-pip-label mono">{handCamStatus || "Hand Tracking"}</div>
+              </div>
             )}
 
             <div ref={mountRef} style={{ width: "100%", height: "400px", cursor: "grab" }} />
@@ -878,23 +1158,80 @@ export function Viewport3DModal({ modelName, speaking = false, onClose }: Viewpo
               <button
                 type="button"
                 className={`btn-holo ${renderMode === "gold_holo" ? "active" : ""}`}
-                onClick={() => setRenderMode("gold_holo")}
+                onClick={() => {
+                  setRenderMode("gold_holo");
+                  audioFx.playModeSwitch();
+                }}
               >
                 <Sparkles size={12} color="#ffd000" /> GOLD HOLOGRAM
               </button>
               <button
                 type="button"
                 className={`btn-holo ${renderMode === "cyan_holo" ? "active" : ""}`}
-                onClick={() => setRenderMode("cyan_holo")}
+                onClick={() => {
+                  setRenderMode("cyan_holo");
+                  audioFx.playModeSwitch();
+                }}
               >
                 <Sparkles size={12} color="#00f0ff" /> CYAN HOLO
               </button>
               <button
                 type="button"
+                className={`btn-holo ${renderMode === "crimson_holo" ? "active" : ""}`}
+                onClick={() => {
+                  setRenderMode("crimson_holo");
+                  audioFx.playModeSwitch();
+                }}
+              >
+                CRIMSON
+              </button>
+              <button
+                type="button"
+                className={`btn-holo ${renderMode === "wireframe" ? "active" : ""}`}
+                onClick={() => {
+                  setRenderMode("wireframe");
+                  audioFx.playModeSwitch();
+                }}
+              >
+                BLUEPRINT
+              </button>
+              <button
+                type="button"
                 className={`btn-holo ${renderMode === "armor" ? "active" : ""}`}
-                onClick={() => setRenderMode("armor")}
+                onClick={() => {
+                  setRenderMode("armor");
+                  audioFx.playModeSwitch();
+                }}
               >
                 ARMOR PBR
+              </button>
+              <button
+                type="button"
+                className={`btn-holo ${explodeAmt > 0.4 ? "active" : ""}`}
+                onClick={() => {
+                  const next = explodeAmt > 0.4 ? 0 : 1;
+                  setExplodeAmt(next);
+                  audioFx.playSnapPull();
+                }}
+              >
+                <Layers size={12} color="#ffd166" /> {explodeAmt > 0.4 ? "ASSEMBLE" : "EXPLODE"}
+              </button>
+              <input
+                type="range"
+                min={0}
+                max={100}
+                value={Math.round(explodeAmt * 100)}
+                onChange={(e) => setExplodeAmt(Number(e.target.value) / 100)}
+                title="Exploded Schematic View"
+                style={{ width: 68, accentColor: "#00f0ff" }}
+              />
+              <button
+                type="button"
+                className={`btn-holo ${handCamOn ? "active" : ""}`}
+                onClick={() => setHandCamOn(!handCamOn)}
+                title="Control 3D Hologram with Webcam Barehands Gestures"
+              >
+                <Hand size={12} color="#6ee7b7" /> HAND CAM
               </button>
               <button type="button" className={`btn-holo ${showGrid ? "active" : ""}`} onClick={() => setShowGrid(!showGrid)}>
                 <Grid size={12} /> GRID
@@ -910,6 +1247,7 @@ export function Viewport3DModal({ modelName, speaking = false, onClose }: Viewpo
                 className="btn-holo"
                 onClick={() => {
                   const ctx = sceneRef.current;
+                  setExplodeAmt(0);
                   if (ctx) {
                     ctx.camera.position.set(1.65, 0.42, 4.45);
                     ctx.controls.target.set(0, 0.04, 0);
@@ -998,7 +1336,7 @@ export function Viewport3DModal({ modelName, speaking = false, onClose }: Viewpo
             <div className="metric-box" style={{ borderColor: "rgba(0,240,255,0.28)" }}>
               <div className="mono" style={{ fontSize: 11, color: "#38bdf8", marginBottom: 8 }}>BUILT-IN &amp; GENERATED .GLB</div>
               <div style={{ display: "flex", flexDirection: "column", gap: 6, maxHeight: 170, overflowY: "auto" }}>
-                {["Iron Man Mark 85", "Iron Man Helmet", "Arc Reactor Mk VII"].map((m) => (
+                {["Iron Man Mark 85", "Hulkbuster Mk 44", "Iron Man Helmet", "Arc Reactor Mk VII", "Quantum Core"].map((m) => (
                   <button
                     key={m}
                     type="button"
@@ -1009,7 +1347,16 @@ export function Viewport3DModal({ modelName, speaking = false, onClose }: Viewpo
                   </button>
                 ))}
                 {savedModels
-                  .filter((gm) => !["iron_man_mark_85.glb", "iron_man_helmet.glb", "arc_reactor_mk_vii.glb"].includes(gm.name))
+                  .filter(
+                    (gm) =>
+                      ![
+                        "iron_man_mark_85.glb",
+                        "hulkbuster.glb",
+                        "iron_man_helmet.glb",
+                        "arc_reactor_mk_vii.glb",
+                        "quantum_core.glb",
+                      ].includes(gm.name)
+                  )
                   .map((gm) => (
                   <button
                     key={gm.name}

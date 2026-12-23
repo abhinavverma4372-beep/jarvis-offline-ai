@@ -430,12 +430,18 @@ def generate_3d_model(prompt: str, ollama_model: Optional[str] = None) -> tuple[
 
     # Use high-poly Blender 5.3.1 sculpted showcase models when matching showcase subjects
     preset_file: Optional[str] = None
-    if re.search(r"\b(?:mark\s*85|mark85|iron\s*man)\b", low) and "helmet" not in low and "sword" not in low:
+    if re.search(r"\b(?:hulkbuster|mark\s*44|mark44|heavy\s*armor)\b", low):
+        preset_file = "hulkbuster.glb"
+    elif re.search(r"\b(?:mark\s*85|mark85|iron\s*man)\b", low) and "helmet" not in low and "sword" not in low:
         preset_file = "iron_man_mark_85.glb"
     elif "helmet" in low:
         preset_file = "iron_man_helmet.glb"
+    elif "quantum" in low or "mobius" in low or "gyro" in low:
+        preset_file = "quantum_core.glb"
     elif "arc" in low or "reactor" in low:
         preset_file = "arc_reactor_mk_vii.glb"
+    elif "mjolnir" in low or "hammer" in low:
+        preset_file = "mjolnir_hammer.glb"
     elif re.search(r"\b(?:jet|fighter|plane|airplane|aircraft|f-22|f22|spaceship|x-wing)\b", low):
         preset_file = "fighter_jet.glb"
     elif re.search(r"\b(?:car|supercar|lamborghini|lambo|ferrari|porsche|bugatti)\b", low):

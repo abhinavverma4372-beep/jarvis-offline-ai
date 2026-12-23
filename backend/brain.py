@@ -7,7 +7,7 @@ import subprocess
 import time
 from typing import Any, Optional
 
-from . import automator, content_generator, model3d_generator
+from . import automator, content_generator, model3d_generator, vision_ocr
 from .clap_detector import ClapWakeDetector
 from .memory_store import MemoryStore, ReminderStore, parse_reminder_phrase
 from .offline_brain import OfflineBrain
@@ -205,8 +205,64 @@ class JarvisBrain:
             return self._finish(text, "nav_settings", "Opening Settings.", "nav:settings", ui_command="nav:settings")
         if lower in ("go home", "open home", "show sphere"):
             return self._finish(text, "nav_home", "Returning to Home core.", "nav:home", ui_command="nav:home")
+        if any(p in lower for p in ("open camera", "air hands", "air mode", "barehands", "bare hands", "hand tracking", "gesture mode")):
+            return self._finish(
+                text,
+                "nav_air",
+                "Initializing Barehands AR camera and spatial hand tracking.",
+                "nav:air",
+                ui_command="nav:air",
+                source=source,
+            )
 
-        if any(k in lower for k in ("3d model", "3d viewport", "hologram", "mark 85", "mark85", "iron man 3d")):
+        if any(p in lower for p in ("explode model", "explode hologram", "exploded view", "explode suit", "blow it apart", "disassemble")):
+            return self._finish(
+                text,
+                "holo_explode",
+                "Expanding holographic assembly into exploded schematic view.",
+                "viewport3d:explode",
+                ui_command="viewport3d:explode",
+                source=source,
+            )
+        if any(p in lower for p in ("assemble model", "reassemble", "put back together", "collapse model")):
+            return self._finish(
+                text,
+                "holo_assemble",
+                "Reassembling holographic components back into unified armor.",
+                "viewport3d:assemble",
+                ui_command="viewport3d:assemble",
+                source=source,
+            )
+        if any(p in lower for p in ("cyan hologram", "blue hologram", "switch hologram to cyan")):
+            return self._finish(text, "holo_mode", "Switching hologram spectrum to Stark cyan.", "holo:cyan", ui_command="holo:cyan", source=source)
+        if any(p in lower for p in ("crimson hologram", "red hologram", "switch hologram to crimson")):
+            return self._finish(text, "holo_mode", "Switching hologram spectrum to Stark crimson.", "holo:crimson", ui_command="holo:crimson", source=source)
+        if any(p in lower for p in ("gold hologram", "amber hologram", "switch hologram to gold")):
+            return self._finish(text, "holo_mode", "Switching hologram spectrum to Stark amber-gold.", "holo:gold", ui_command="holo:gold", source=source)
+        if any(p in lower for p in ("armor mode", "armor pbr", "metallic armor")):
+            return self._finish(text, "holo_mode", "Engaging full metallic PBR armor rendering.", "holo:armor", ui_command="holo:armor", source=source)
+
+        if any(k in lower for k in ("3d model", "3d viewport", "hologram", "mark 85", "mark85", "iron man 3d", "hulkbuster", "quantum core")):
+            if "hulkbuster" in lower or "mark 44" in lower:
+                model_name = "Hulkbuster Mk 44"
+                return self._finish(
+                    text,
+                    "open_3d_viewport",
+                    f"Sir, projecting the heavy {model_name} exo-armor now.",
+                    f"viewport3d:{model_name}",
+                    ui_command=f"viewport3d:{model_name}",
+                    source=source,
+                )
+            if "quantum" in lower or "mobius" in lower:
+                model_name = "Quantum Core"
+                return self._finish(
+                    text,
+                    "open_3d_viewport",
+                    f"Sir, projecting the {model_name} gyroscope matrix.",
+                    f"viewport3d:{model_name}",
+                    ui_command=f"viewport3d:{model_name}",
+                    source=source,
+                )
             if "reactor" in lower or "arc" in lower:
                 model_name = "Arc Reactor Mk VII"
                 return self._finish(
@@ -648,6 +704,27 @@ class JarvisBrain:
                 reply = f"Workspace '{ws_name}' not found in my_workspaces.json."
             return self._finish(text, "open_workspace", reply, f"workspace:{ws_name}")
 
+        if "focus timer" in lower or "pomodoro" in lower:
+            mins = 25
+            mm = re.search(r"(\d+)\s*(?:min|minute|minutes)", lower)
+            if mm:
+                mins = max(1, min(180, int(mm.group(1))))
+            self.reminders.add_reminder(f"Focus session ({mins}m) complete", mins * 60)
+            return self._finish(text, "focus_timer", f"Started a {mins}-minute focus session, Sir. I will notify you when complete.", f"focus:{mins}m", source=source)
+
+        if any(p in lower for p in ("what's on my screen", "whats on my screen", "what is on my screen", "read my screen", "analyze my screen", "scan my screen", "explain error on screen", "explain this screen")):
+            fname, ocr_txt, win_title = vision_ocr.capture_and_read_screen()
+            if ocr_txt:
+                snippet = re.sub(r"\s+", " ", ocr_txt)[:1400]
+                ans = self.offline_brain.think(
+                    f"Active window is '{win_title}'. Screen OCR extracted:\n{snippet}\n\n"
+                    f"Answer the user's screen question briefly in 2-3 clear sentences: {text}"
+                )
+                reply = str(ans["reply"])
+                art = {"type": "image", "name": fname, "url": f"/api/screenshots/{fname}"} if fname else None
+                return self._finish(text, "screen_vision", reply, f"vision:ocr:{ans['action']}", artifact=art, source=source)
+            return self._finish(text, "screen_vision", f"Captured '{win_title}', but no readable text was detected on screen.", "vision:empty", source=source)
+
         # 9. Desktop App & URL launching
         m_open = re.match(r"^(?:open|launch|start)\s+(.+)$", lower)
         if m_open:
@@ -684,17 +761,24 @@ class JarvisBrain:
             return self._finish(text, "clipboard", reply, "clipboard:read")
 
         # 11. System diagnostics & time
-        if any(p in lower for p in ("system status", "diagnostics", "cpu", "ram", "battery")):
+        if any(p in lower for p in ("system status", "diagnostics", "cpu", "ram", "battery", "gpu")):
             t = automator.get_telemetry()
             if t["battery_percent"] is not None:
                 rem = f" You have about {t['battery_time_str']} remaining." if t.get("battery_time_str") else ""
                 bat_str = f"Battery is at {int(t['battery_percent'])} percent.{rem}"
             else:
                 bat_str = "Running on AC power."
-            if "battery" in lower and "cpu" not in lower and "system" not in lower:
+            gpu_str = (
+                f" GPU load is {int(t['gpu_percent'])} percent at {int(t['gpu_temp_c'])} degrees Celsius."
+                if t.get("gpu_percent") is not None and t.get("gpu_temp_c") is not None
+                else ""
+            )
+            if "gpu" in lower and "cpu" not in lower and "system" not in lower and gpu_str:
+                reply = f"Sir, {t.get('gpu_name') or 'GPU'} telemetry:{gpu_str}"
+            elif "battery" in lower and "cpu" not in lower and "system" not in lower:
                 reply = f"Sir, the {bat_str[0].lower()}{bat_str[1:]}"
             else:
-                reply = f"All systems nominal. CPU load is {t['cpu_percent']} percent, memory usage is {t['ram_percent']} percent. {bat_str}"
+                reply = f"All systems nominal. CPU load is {t['cpu_percent']} percent, memory usage is {t['ram_percent']} percent.{gpu_str} {bat_str}"
             return self._finish(text, "system_status", reply, "telemetry:status")
 
         if "time" in lower or "date" in lower:

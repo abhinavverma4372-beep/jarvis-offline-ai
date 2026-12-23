@@ -121,7 +121,7 @@ def main() -> None:
                 height=620,
                 background_color="#000000",
             )
-        webview.start()
+        webview.start(private_mode=False)
     except Exception:
         with open(LOG_PATH, "a", encoding="utf-8") as f:
             f.write(traceback.format_exc() + "\n")

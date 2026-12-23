@@ -14,6 +14,7 @@ import {
   Download,
   FileText,
   FolderKanban,
+  Hand,
   HardDrive,
   Home,
   Image as ImageIcon,
@@ -48,12 +49,13 @@ import {
   Youtube,
   Zap,
 } from "lucide-react";
+import { AirStageView } from "./components/AirStageView";
 import { BootSplash } from "./components/BootSplash";
-import { GoldenCoreCanvas } from "./components/GoldenCoreCanvas";
+import { GoldenCoreCanvas, HoloTheme } from "./components/GoldenCoreCanvas";
 import { PowerSpotlight } from "./components/PowerSpotlight";
-import { Viewport3DModal } from "./components/Viewport3DModal";
+import { RenderMode, Viewport3DModal } from "./components/Viewport3DModal";
 
-type NavTab = "home" | "chat" | "dashboard";
+type NavTab = "home" | "chat" | "air" | "dashboard";
 
 interface Telemetry {
   cpu_percent: number;
@@ -64,6 +66,11 @@ interface Telemetry {
   battery_percent: number | null;
   battery_plugged: boolean;
   battery_time_str?: string;
+  gpu_name?: string;
+  gpu_percent?: number | null;
+  gpu_temp_c?: number | null;
+  gpu_mem_used_mb?: number | null;
+  gpu_mem_total_mb?: number | null;
   active_window: string;
   timestamp: string;
 }
@@ -201,7 +208,10 @@ export function App() {
   const [tab, setTab] = useState<NavTab>("home");
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [spotlightOpen, setSpotlightOpen] = useState(false);
+  const [holoTheme, setHoloTheme] = useState<HoloTheme>("gold");
   const [viewport3DModel, setViewport3DModel] = useState<string | null>(null);
+  const [viewport3DMode, setViewport3DMode] = useState<RenderMode>("armor");
+  const [viewport3DExplode, setViewport3DExplode] = useState(0);
 
   const [connected, setConnected] = useState(false);
   const [voiceStatus, setVoiceStatus] = useState("off");
@@ -444,10 +454,30 @@ export function App() {
           if (msg.ui_command) {
             const cmd: string = msg.ui_command;
             if (cmd === "nav:chat") setTab("chat");
+            else if (cmd === "nav:air") setTab("air");
             else if (cmd === "nav:dashboard") setTab("dashboard");
             else if (cmd === "nav:home") setTab("home");
             else if (cmd === "nav:settings") setSettingsOpen(true);
-            else if (cmd.startsWith("viewport3d:")) setViewport3DModel(cmd.slice("viewport3d:".length));
+            else if (cmd === "viewport3d:explode") {
+              setViewport3DModel((prev) => prev || "Iron Man Mark 85");
+              setViewport3DExplode(1);
+            } else if (cmd === "viewport3d:assemble") {
+              setViewport3DExplode(0);
+            } else if (cmd === "holo:cyan") {
+              setHoloTheme("cyan");
+              setViewport3DMode("cyan_holo");
+            } else if (cmd === "holo:gold") {
+              setHoloTheme("gold");
+              setViewport3DMode("gold_holo");
+            } else if (cmd === "holo:crimson") {
+              setHoloTheme("crimson");
+              setViewport3DMode("crimson_holo");
+            } else if (cmd === "holo:armor") {
+              setViewport3DMode("armor");
+            } else if (cmd.startsWith("viewport3d:")) {
+              setViewport3DExplode(0);
+              setViewport3DModel(cmd.slice("viewport3d:".length));
+            }
           }
           if (msg.entry.action?.startsWith("screenshot:")) {
             const fname = msg.entry.action.split(":")[1];
@@ -681,14 +711,17 @@ export function App() {
     <>
       {showSplash && <BootSplash onComplete={handleSplashDone} />}
 
-      <GoldenCoreCanvas
-        speaking={speaker.speaking}
-        listening={voiceStatus === "listening"}
-        active={scroller.active || phone.connected || ringLight.active}
-        dimmed={tab === "dashboard"}
-        dockedRight={tab === "chat"}
-        showConstellation={tab === "chat"}
-      />
+      {tab !== "air" && (
+        <GoldenCoreCanvas
+          speaking={speaker.speaking}
+          listening={voiceStatus === "listening"}
+          active={scroller.active || phone.connected || ringLight.active}
+          dimmed={tab === "dashboard"}
+          dockedRight={tab === "chat"}
+          showConstellation={tab === "chat"}
+          holoTheme={holoTheme}
+        />
+      )}
 
       {/* Dynamic Island Notification Pill (Short #5) */}
       {dynamicLiveStatus && (
@@ -744,6 +777,13 @@ export function App() {
               onClick={() => setTab("chat")}
             >
               <MessageSquare size={14} color="#ffb703" /> Chat
+            </button>
+            <button
+              type="button"
+              className={`nav-tab ${tab === "air" ? "active" : ""}`}
+              onClick={() => setTab("air")}
+            >
+              <Hand size={14} color="#00f0ff" /> AR Hands
             </button>
             <button
               type="button"
@@ -810,6 +850,12 @@ export function App() {
                 <button type="button" className="btn-dark" onClick={() => setViewport3DModel("Iron Man Mark 85")}>
                   <Box size={13} color="#00f0ff" /> 3D Hologram
                 </button>
+                <button type="button" className="btn-dark" onClick={() => setTab("air")}>
+                  <Hand size={13} color="#00f0ff" /> AR Hands
+                </button>
+                <button type="button" className="btn-dark" onClick={() => sendCommand("What is on my screen?")}>
+                  <Camera size={13} color="#6ee7b7" /> Scan Screen
+                </button>
                 <button
                   type="button"
                   className={`btn-dark ${ringLight.active ? "active" : ""}`}
@@ -827,6 +873,23 @@ export function App() {
               </div>
             </div>
           </main>
+        )}
+
+        {/* ==================== AR CAMERA SPATIAL BAREHANDS VIEW ==================== */}
+        {tab === "air" && (
+          <AirStageView
+            speaking={speaker.speaking}
+            listening={voiceStatus === "listening"}
+            telemetry={telemetry}
+            lastReply={lastReply}
+            phoneConnected={phone.connected}
+            phoneModel={phone.model || undefined}
+            onRunCommand={(txt) => sendCommand(txt)}
+            onOpenFull3D={(m) => {
+              setViewport3DExplode(0);
+              setViewport3DModel(m);
+            }}
+          />
         )}
 
         {/* ==================== CHAT VIEW (EXACT SHORTS #11 & #16 LAYOUT) ==================== */}
@@ -1111,6 +1174,12 @@ export function App() {
               <div className="row-gap" style={{ marginBottom: 12 }}>
                 <button type="button" className="btn-gold" onClick={() => setViewport3DModel("Iron Man Mark 85")}>
                   <Box size={13} /> 3D Iron Man Mark 85
+                </button>
+                <button type="button" className="btn-dark" onClick={() => setTab("air")}>
+                  <Hand size={13} color="#00f0ff" /> Barehands AR Camera
+                </button>
+                <button type="button" className="btn-dark" onClick={() => sendCommand("What is on my screen?")}>
+                  <Camera size={13} color="#6ee7b7" /> Screen OCR Vision
                 </button>
                 <button type="button" className="btn-dark" onClick={() => sendCommand("Generate PDF on World War")}>
                   <FileText size={13} color="#ffb703" /> Generate PDF
@@ -1509,6 +1578,11 @@ export function App() {
                   <div className="metric-val" style={{ fontSize: 16 }}>
                     {telemetry.cpu_percent}% · {telemetry.ram_percent}%
                   </div>
+                  {telemetry.gpu_percent !== null && telemetry.gpu_percent !== undefined && (
+                    <div className="mono" style={{ fontSize: 10.5, color: "#ffd166", marginTop: 2 }}>
+                      GPU {Math.round(telemetry.gpu_percent)}% · {telemetry.gpu_temp_c}°C ({Math.round(telemetry.gpu_mem_used_mb || 0)}MB)
+                    </div>
+                  )}
                 </div>
                 <div className="metric-box">
                   <div className="metric-label"><HardDrive size={12} /> Battery / Disk</div>
@@ -1538,6 +1612,8 @@ export function App() {
       {viewport3DModel && (
         <Viewport3DModal
           modelName={viewport3DModel}
+          initialMode={viewport3DMode}
+          externalExplode={viewport3DExplode}
           speaking={speaker.speaking}
           onClose={() => setViewport3DModel(null)}
         />

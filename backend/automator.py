@@ -33,11 +33,53 @@ def get_active_window_title() -> str:
         return "Windows Desktop"
 
 
+_GPU_CACHE: dict[str, Any] = {"ts": 0.0, "data": {}}
+
+
+def get_gpu_telemetry() -> dict[str, Any]:
+    """Query local NVIDIA GPU telemetry via nvidia-smi with a 4s cache."""
+    import time
+
+    now = time.monotonic()
+    if now - float(_GPU_CACHE["ts"]) < 4.0 and _GPU_CACHE["data"]:
+        return dict(_GPU_CACHE["data"])
+    out: dict[str, Any] = {"gpu_name": "", "gpu_percent": None, "gpu_mem_used_mb": None, "gpu_mem_total_mb": None, "gpu_temp_c": None}
+    try:
+        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        res = subprocess.run(
+            [
+                "nvidia-smi",
+                "--query-gpu=name,utilization.gpu,memory.used,memory.total,temperature.gpu",
+                "--format=csv,noheader,nounits",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=2.0,
+            creationflags=flags,
+        )
+        line = (res.stdout or "").strip().splitlines()[0]
+        parts = [p.strip() for p in line.split(",")]
+        if len(parts) >= 5:
+            out = {
+                "gpu_name": parts[0],
+                "gpu_percent": float(parts[1]),
+                "gpu_mem_used_mb": float(parts[2]),
+                "gpu_mem_total_mb": float(parts[3]),
+                "gpu_temp_c": float(parts[4]),
+            }
+    except Exception:
+        pass
+    _GPU_CACHE["ts"] = now
+    _GPU_CACHE["data"] = out
+    return out
+
+
 def get_telemetry() -> dict[str, Any]:
     cpu = psutil.cpu_percent(interval=None)
     vm = psutil.virtual_memory()
     disk = psutil.disk_usage(os.path.splitdrive(BASE_DIR)[0] + "\\")
     bat = psutil.sensors_battery()
+    gpu = get_gpu_telemetry()
     secs_left = None
     time_str = ""
     if bat and bat.secsleft not in (None, psutil.POWER_TIME_UNKNOWN, psutil.POWER_TIME_UNLIMITED) and bat.secsleft > 0:
@@ -55,6 +97,7 @@ def get_telemetry() -> dict[str, Any]:
         "battery_secs_left": secs_left,
         "battery_time_str": time_str,
         "active_window": get_active_window_title(),
+        **gpu,
         "timestamp": datetime.datetime.now().strftime("%H:%M:%S"),
     }
 
