@@ -1283,3 +1283,129 @@ body,
   backdrop-filter: blur(12px);
   border: 1px solid rgba(0, 240, 255, 0.32);
 }
+
+
+/* ==================== TONY STARK SUIT VISOR & HOME CORNERS ==================== */
+.stark-home-corners {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 3;
+}
+.stark-home-tag {
+  position: fixed;
+  font-size: 9.5px;
+  letter-spacing: 1.8px;
+  color: rgba(255, 190, 75, 0.36);
+}
+.stark-home-tag.tl { top: 68px; left: 26px; }
+.stark-home-tag.tr { top: 68px; right: 26px; }
+
+.stark-suit-hud {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 11;
+}
+
+.stark-corner {
+  position: fixed;
+  width: 26px;
+  height: 26px;
+  border-color: rgba(0, 240, 255, 0.42);
+  border-style: solid;
+}
+.stark-corner.tl { top: 60px; left: 18px; border-width: 2px 0 0 2px; }
+.stark-corner.tr { top: 60px; right: 18px; border-width: 2px 2px 0 0; }
+.stark-corner.bl { bottom: 68px; left: 18px; border-width: 0 0 2px 2px; }
+.stark-corner.br { bottom: 68px; right: 18px; border-width: 0 2px 2px 0; }
+
+.stark-horizon {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  width: 260px;
+  height: 26px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  opacity: 0.42;
+  transition: transform 0.08s linear;
+}
+.stark-horizon-wing {
+  width: 82px;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(0, 240, 255, 0.85), transparent);
+}
+.stark-horizon-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  border: 1.5px solid #ffd166;
+}
+
+.stark-side-gauge {
+  position: fixed;
+  top: 108px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: rgba(1, 10, 20, 0.56);
+  backdrop-filter: blur(8px);
+  border: 1px solid rgba(0, 240, 255, 0.28);
+  font-size: 10px;
+  line-height: 1.55;
+  color: #a5f3fc;
+}
+.stark-side-gauge.left { left: 20px; border-left: 3px solid #ffb703; }
+.stark-side-gauge.right { right: 20px; border-right: 3px solid #00f0ff; text-align: right; }
+.stark-gauge-title {
+  color: #ffd166;
+  font-weight: 700;
+  letter-spacing: 1.2px;
+  margin-bottom: 3px;
+}
+
+.stark-guide-drawer {
+  position: fixed;
+  bottom: 74px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(720px, 92vw);
+  z-index: 22;
+  padding: 12px 16px;
+  border-radius: 12px;
+  background: rgba(2, 10, 20, 0.9);
+  backdrop-filter: blur(14px);
+  border: 1px solid rgba(0, 240, 255, 0.45);
+  box-shadow: 0 0 40px rgba(0, 220, 255, 0.22);
+}
+.stark-guide-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+  gap: 6px 14px;
+  font-size: 11px;
+}
+.stark-guide-item {
+  padding: 3px 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.holo-callouts {
+  position: absolute;
+  inset: 28px 14px 72px;
+  pointer-events: none;
+  z-index: 6;
+}
+.holo-callout {
+  position: absolute;
+  font-size: 9.5px;
+  padding: 3px 7px;
+  border-radius: 5px;
+  background: rgba(0, 18, 32, 0.72);
+  border: 1px solid rgba(0, 240, 255, 0.42);
+  color: #a5f3fc;
+}
+.holo-callout.c1 { top: 8px; left: 8px; }
+.holo-callout.c2 { top: 8px; right: 8px; border-color: rgba(255, 183, 3, 0.55); color: #ffd166; }
+.holo-callout.c3 { bottom: 16px; left: 8px; }
+.holo-callout.c4 { bottom: 16px; right: 8px; }

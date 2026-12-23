@@ -821,6 +821,16 @@ export function App() {
         {/* ==================== HOME VIEW (3D GOLDEN PARTICLE SPHERE) ==================== */}
         {tab === "home" && (
           <main className="home-stage">
+            <div className="stark-home-corners mono" aria-hidden="true">
+              <div className="stark-corner tl" />
+              <div className="stark-corner tr" />
+              <div className="stark-home-tag tl">STARK OS // J.A.R.V.I.S. V10.0</div>
+              <div className="stark-home-tag tr">
+                {telemetry.gpu_percent !== null && telemetry.gpu_percent !== undefined
+                  ? `RTX ${Math.round(telemetry.gpu_percent)}% · ${telemetry.gpu_temp_c}°C`
+                  : `CPU ${telemetry.cpu_percent}%`}
+              </div>
+            </div>
             <div className="home-bottom-dock">
               {subtitle && <div className="subtitle-caption">{subtitle}</div>}
               {lastReply && <div className="reply-caption">{lastReply}</div>}
@@ -885,6 +895,7 @@ export function App() {
             phoneConnected={phone.connected}
             phoneModel={phone.model || undefined}
             onRunCommand={(txt) => sendCommand(txt)}
+            onToggleMic={toggleMic}
             onOpenFull3D={(m) => {
               setViewport3DExplode(0);
               setViewport3DModel(m);

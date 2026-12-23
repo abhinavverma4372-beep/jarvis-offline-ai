@@ -83,6 +83,12 @@ def test_advanced_brain_intents() -> None:
         assert r_foc["action"] == "focus:15m", r_foc
         assert any("Focus session (15m)" in x["text"] for x in rem.list_reminders())
 
+        r_hp = br.handle_command("house party protocol")
+        assert r_hp["ui_command"] == "viewport3d:explode", r_hp
+
+        r_hud = br.handle_command("engage suit hud")
+        assert r_hud["ui_command"] == "nav:air", r_hud
+
 
 if __name__ == "__main__":
     test_tts_tokens_and_clean_text()

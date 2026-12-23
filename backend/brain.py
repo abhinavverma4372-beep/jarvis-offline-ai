@@ -205,13 +205,23 @@ class JarvisBrain:
             return self._finish(text, "nav_settings", "Opening Settings.", "nav:settings", ui_command="nav:settings")
         if lower in ("go home", "open home", "show sphere"):
             return self._finish(text, "nav_home", "Returning to Home core.", "nav:home", ui_command="nav:home")
-        if any(p in lower for p in ("open camera", "air hands", "air mode", "barehands", "bare hands", "hand tracking", "gesture mode")):
+        if any(p in lower for p in ("open camera", "air hands", "air mode", "barehands", "bare hands", "hand tracking", "gesture mode", "engage suit hud", "suit hud", "helmet hud")):
             return self._finish(
                 text,
                 "nav_air",
-                "Initializing Barehands AR camera and spatial hand tracking.",
+                "Mark 85 visor telemetry online, Sir. Barehands AR and facial lock active.",
                 "nav:air",
                 ui_command="nav:air",
+                source=source,
+            )
+
+        if any(p in lower for p in ("house party protocol", "suit diagnostics", "repulsor test", "activate mark 85", "arm mark 85")):
+            return self._finish(
+                text,
+                "house_party_protocol",
+                "Initiating House Party Protocol, Sir. Mark 85 schematic exploded and power routing to arc core.",
+                "viewport3d:explode",
+                ui_command="viewport3d:explode",
                 source=source,
             )
 

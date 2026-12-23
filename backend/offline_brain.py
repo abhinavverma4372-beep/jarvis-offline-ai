@@ -313,8 +313,9 @@ class OfflineBrain:
         hist_block = "\n".join(f"User: {t['user_text']}\n{assistant_name}: {t['assistant_text']}" for t in recent)
 
         system_prompt = (
-            f"You are {assistant_name}, a 100% offline desktop and Android phone AI OS. "
-            f"Address the user respectfully as {user_name}. Be concise, smart, and helpful.\n"
+            f"You are {assistant_name}, Tony Stark's iconic AI butler built by Stark Industries, running 100% offline "
+            f"controlling this workstation, 3D holographic suit schematics, AR hand-tracking stage, and Android device. "
+            f"Address the user respectfully as {user_name}. Respond with refined British wit, calm confidence, crisp technical precision, and concise clarity (2-4 sentences unless detail is requested).\n"
             f"Remembered User Facts:\n{mem_block}"
         )
         messages = [{"role": "system", "content": system_prompt}]

@@ -1015,6 +1015,22 @@ export function Viewport3DModal({
                   prevTwoDist = null;
                 }
 
+                // Peace cycles render spectrum; ThumbsDown assembles; Repulsor tests blast spin + explode
+                for (const h of hands) {
+                  if (h.justEnteredPose === "PEACE") {
+                    audioFx.playModeSwitch();
+                    setRenderMode((m) =>
+                      m === "armor" ? "gold_holo" : m === "gold_holo" ? "cyan_holo" : m === "cyan_holo" ? "wireframe" : "armor"
+                    );
+                  } else if (h.justEnteredPose === "THUMBS_DOWN") {
+                    setExplodeAmt(0);
+                    audioFx.playShakeCancel();
+                  } else if (h.repulsor) {
+                    audioFx.playRepulsorBlast();
+                    setExplodeAmt(0.75);
+                  }
+                }
+
                 // Claw triggers Exploded Schematic View cleanly
                 const anyClaw = hands.some((h) => h.claw);
                 if (anyClaw) {
@@ -1134,13 +1150,21 @@ export function Viewport3DModal({
             {showHud && (
               <>
                 <div className="holo-hud-top mono">
-                  <span>// JARVIS HUD V8.5.0 · CORE_TEMP: 43.9°C</span>
+                  <span>// STARK HUD V10.0 · CORE_TEMP: 43.9°C</span>
                   <span>
                     // {renderMode.replace("_", " ").toUpperCase()}
                     {explodeAmt > 0.05 ? ` · EXPLODED ${Math.round(explodeAmt * 100)}%` : ""}
                   </span>
                 </div>
                 <div className="holo-scan-overlay" />
+                {explodeAmt > 0.42 && (
+                  <div className="holo-callouts mono">
+                    <div className="holo-callout c1">[01] CRANIUM / OPTICS · LOCKED</div>
+                    <div className="holo-callout c2">[02] PALLADIUM ARC · 3.2 GJ/S</div>
+                    <div className="holo-callout c3">[03] REPULSOR ARRAY · ARMED</div>
+                    <div className="holo-callout c4">[04] EXOSKELETON · TITANIUM</div>
+                  </div>
+                )}
               </>
             )}
 

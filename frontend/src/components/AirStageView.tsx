@@ -2,16 +2,37 @@ import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
-import { Camera, Eraser, Hand, Layers, PenTool, RefreshCw, Sparkles, Terminal } from "lucide-react";
+import {
+  Camera,
+  Eraser,
+  Hand,
+  HelpCircle,
+  Layers,
+  Mic,
+  PenTool,
+  RefreshCw,
+  Shield,
+  Sparkles,
+  Terminal,
+  Zap,
+} from "lucide-react";
+import { FaceLandmarker, HandLandmarker } from "@mediapipe/tasks-vision";
 import { audioFx } from "../utils/audioFx";
 import {
+  analyzeFaceHUD,
   analyzeSingleHand,
   CamDeviceItem,
+  createFaceFilterState,
   createHandFilterState,
   drawCyberHandOverlay,
+  drawStarkVisorFaceHUD,
+  FaceFilterState,
+  getSharedFaceLandmarker,
   getSharedHandLandmarker,
   HandFilterState,
+  HandPoseName,
   startResilientCamera,
+  TrackedFaceHUD,
   TrackedHand,
 } from "../utils/handTracker";
 
@@ -36,6 +57,7 @@ interface AirStageViewProps {
   phoneConnected: boolean;
   phoneModel?: string;
   onRunCommand: (text: string) => void;
+  onToggleMic: () => void;
   onOpenFull3D: (modelName: string) => void;
 }
 
@@ -48,11 +70,20 @@ interface AirExplodePart {
   lag: number;
 }
 
+interface Shockwave {
+  x: number;
+  y: number;
+  r: number;
+  maxR: number;
+  alpha: number;
+}
+
 interface AirModelCanvasProps {
   url: string;
   holoStyle: AirHoloStyle;
   yaw: number;
   pitch: number;
+  roll: number;
   explode: number;
   speaking: boolean;
 }
@@ -83,10 +114,10 @@ function makeAirHoloMat(hex: number, uniforms: { uTime: { value: number } }) {
         vec3 vd = cameraPosition - vPos;
         vec3 vdir = length(vd) > 0.0001 ? normalize(vd) : vec3(0.0, 0.0, 1.0);
         float ndv = clamp(abs(dot(vdir, normalize(vN))), 0.0, 0.9999);
-        float fresnel = pow(1.0 - ndv, 2.1);
+        float fresnel = pow(1.0 - ndv, 2.05);
         float sweep = exp(-abs(vPos.y - sin(uTime * 1.6) * 1.2) * 8.0) * 0.55;
         float scan = 0.86 + 0.14 * sin(vPos.y * 54.0 - uTime * 5.0);
-        float a = clamp(0.10 + fresnel * 0.78 + sweep, 0.08, 0.95);
+        float a = clamp(0.11 + fresnel * 0.78 + sweep, 0.09, 0.95);
         gl_FragColor = vec4(uColor * (0.48 + fresnel * 1.25 + sweep) * scan, a);
       }
     `,
@@ -96,10 +127,10 @@ function makeAirHoloMat(hex: number, uniforms: { uTime: { value: number } }) {
   });
 }
 
-function AirModelCanvas({ url, holoStyle, yaw, pitch, explode, speaking }: AirModelCanvasProps) {
+function AirModelCanvas({ url, holoStyle, yaw, pitch, roll, explode, speaking }: AirModelCanvasProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
-  const propsRef = useRef({ holoStyle, yaw, pitch, explode, speaking });
-  propsRef.current = { holoStyle, yaw, pitch, explode, speaking };
+  const propsRef = useRef({ holoStyle, yaw, pitch, roll, explode, speaking });
+  propsRef.current = { holoStyle, yaw, pitch, roll, explode, speaking };
 
   const rigRef = useRef<{
     root: THREE.Object3D | null;
@@ -224,7 +255,7 @@ function AirModelCanvas({ url, holoStyle, yaw, pitch, explode, speaking }: AirMo
     const tick = (now: number) => {
       const dt = Math.min(0.05, (now - lastT) / 1000);
       lastT = now;
-      const { holoStyle: st, yaw: yw, pitch: pt, explode: ex, speaking: spk } = propsRef.current;
+      const { holoStyle: st, yaw: yw, pitch: pt, roll: rl, explode: ex, speaking: spk } = propsRef.current;
       rigRef.current.uniforms.uTime.value = now * 0.001;
 
       if (st !== lastStyle) {
@@ -236,6 +267,7 @@ function AirModelCanvas({ url, holoStyle, yaw, pitch, explode, speaking }: AirMo
       if (rigRef.current.root) {
         rigRef.current.root.rotation.y = yw;
         rigRef.current.root.rotation.x = pt;
+        rigRef.current.root.rotation.z = rl;
       }
 
       rigRef.current.exCurr += (ex - rigRef.current.exCurr) * Math.min(1, dt * 7);
@@ -270,10 +302,10 @@ interface AirBoardItem {
   scale: number;
   yaw: number;
   pitch: number;
+  roll: number;
   explode: number;
   modelUrl?: string;
   body?: string;
-  badge?: string;
   action?: () => void;
   strain?: number;
   spinLocked?: boolean;
@@ -284,8 +316,26 @@ const PRESET_PROPS = [
   { title: "Hulkbuster Mk 44", url: "/api/generated/models/hulkbuster.glb" },
   { title: "F-22 Fighter Jet", url: "/api/generated/models/fighter_jet.glb" },
   { title: "Quantum Core", url: "/api/generated/models/quantum_core.glb" },
+  { title: "Arc Reactor Mk VII", url: "/api/generated/models/arc_reactor_mk_vii.glb" },
   { title: "Aero Supercar", url: "/api/generated/models/sports_car.glb" },
   { title: "Heavy Rocket", url: "/api/generated/models/rocket.glb" },
+];
+
+const GESTURE_GUIDE: { gesture: string; effect: string }[] = [
+  { gesture: "Pinch + Drag", effect: "Grab & glide holograms / glass cards" },
+  { gesture: "Hold Pinch 0.7s", effect: "Lock 3D Rotate in mid-air" },
+  { gesture: "Two-Hand Pinch Stretch", effect: "Scale size + Twist-Roll angle" },
+  { gesture: "Empty Pinch Drag", effect: "Scrub Exploded View 0–100%" },
+  { gesture: "Two-Hand Pull Apart", effect: "Instant Stark Suit Exploded View" },
+  { gesture: "Two-Hand Clap", effect: "Clear stage & center Core Ring" },
+  { gesture: "Open Palm Thrust", effect: "Fire Iron Man Repulsor Shockwave" },
+  { gesture: "Claw -> Aim -> Snap", effect: "Force-Pull item from across room" },
+  { gesture: "Peace Sign (✌️)", effect: "Cycle Spectrum (Cyan / Gold / Armor)" },
+  { gesture: "Shaka / Rock (🤘)", effect: "Switch next Iron Man / Stark 3D asset" },
+  { gesture: "Thumbs Up (👍)", effect: "Approve & capture PC Screenshot" },
+  { gesture: "Thumbs Down (👎)", effect: "Assemble all exploded models" },
+  { gesture: "3 Fingers Up", effect: "Toggle Voice Listening Mic ON/OFF" },
+  { gesture: "Head Nod / Shake", effect: "Nod = Next Model · Shake = Assemble" },
 ];
 
 export function AirStageView({
@@ -296,6 +346,7 @@ export function AirStageView({
   phoneConnected,
   phoneModel,
   onRunCommand,
+  onToggleMic,
   onOpenFull3D,
 }: AirStageViewProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -303,31 +354,68 @@ export function AirStageView({
   const stageRef = useRef<HTMLDivElement | null>(null);
 
   const [camActive, setCamActive] = useState(true);
+  const [suitHudOn, setSuitHudOn] = useState(true);
   const [camError, setCamError] = useState("");
   const [cameras, setCameras] = useState<CamDeviceItem[]>([]);
   const [camIdx, setCamIdx] = useState(0);
   const [holoStyle, setHoloStyle] = useState<AirHoloStyle>("cyan");
   const [airDrawOn, setAirDrawOn] = useState(false);
   const [showDebug, setShowDebug] = useState(false);
-  const [gestureBanner, setGestureBanner] = useState("Pinch to Grab · Hold 1s = 3D Rotate · 2 Hands = Scale · Claw = Force Pull");
+  const [showGuide, setShowGuide] = useState(false);
+  const [propCursorIdx, setPropCursorIdx] = useState(0);
+  const [activePose, setActivePose] = useState<HandPoseName>("IDLE");
+  const [gestureBanner, setGestureBanner] = useState(
+    "STARK VISOR ONLINE · Pinch · Claw Force-Pull · Peace=Mode · Shaka=Next · Repulsor=Palm Thrust"
+  );
   const [debugText, setDebugText] = useState("");
   const [orbsOpen, setOrbsOpen] = useState(false);
+  const [faceState, setFaceState] = useState<TrackedFaceHUD>({
+    detected: false,
+    centerX: 640,
+    centerY: 360,
+    leftEyeX: 600,
+    leftEyeY: 350,
+    rightEyeX: 680,
+    rightEyeY: 350,
+    boxW: 160,
+    boxH: 180,
+    yawDeg: 0,
+    pitchDeg: 0,
+    rollDeg: 0,
+    blinkLeft: false,
+    blinkRight: false,
+    browRaised: false,
+    nodYes: false,
+    shakeNo: false,
+  });
 
   const [items, setItems] = useState<AirBoardItem[]>(() => {
     const cx = typeof window !== "undefined" ? window.innerWidth * 0.5 : 640;
     const cy = typeof window !== "undefined" ? window.innerHeight * 0.48 : 380;
     return [
-      { id: "core-ring", kind: "widget", title: "J.A.R.V.I.S.", x: cx * 0.42, y: cy, scale: 1, yaw: 0, pitch: 0, explode: 0 },
+      {
+        id: "core-ring",
+        kind: "widget",
+        title: "J.A.R.V.I.S.",
+        x: cx * 0.42,
+        y: cy,
+        scale: 1,
+        yaw: 0,
+        pitch: 0,
+        roll: 0,
+        explode: 0,
+      },
       {
         id: "model-mk85",
         kind: "model",
         title: "Iron Man Mark 85",
         modelUrl: "/api/generated/models/iron_man_mark_85.glb",
-        x: cx * 1.15,
+        x: cx * 1.12,
         y: cy,
         scale: 1.05,
         yaw: 0.35,
         pitch: 0.08,
+        roll: 0,
         explode: 0,
       },
       {
@@ -339,6 +427,7 @@ export function AirStageView({
         scale: 0.92,
         yaw: 0,
         pitch: 0,
+        roll: 0,
         explode: 0,
       },
     ];
@@ -347,9 +436,14 @@ export function AirStageView({
   const itemsRef = useRef(items);
   itemsRef.current = items;
   const laserStrokesRef = useRef<{ x: number; y: number }[][]>([]);
+  const shockwavesRef = useRef<Shockwave[]>([]);
   const drawingStrokeRef = useRef<boolean[]>([false, false]);
   const airDrawRef = useRef(airDrawOn);
   airDrawRef.current = airDrawOn;
+  const suitHudRef = useRef(suitHudOn);
+  suitHudRef.current = suitHudOn;
+  const propIdxRef = useRef(propCursorIdx);
+  propIdxRef.current = propCursorIdx;
 
   const dragMouseRef = useRef<{
     id: string;
@@ -361,6 +455,47 @@ export function AirStageView({
     baseYaw: number;
     basePitch: number;
   } | null>(null);
+
+  useEffect(() => {
+    audioFx.playHudBoot();
+  }, []);
+
+  const cycleHoloStyle = () => {
+    setHoloStyle((s) => (s === "cyan" ? "gold" : s === "gold" ? "armor" : "cyan"));
+    audioFx.playModeSwitch();
+  };
+
+  const cycleShowcaseProp = () => {
+    const nextIdx = (propIdxRef.current + 1) % PRESET_PROPS.length;
+    setPropCursorIdx(nextIdx);
+    const chosen = PRESET_PROPS[nextIdx];
+    audioFx.playBloom();
+    setItems((cur) => {
+      const idx = cur.findIndex((it) => it.kind === "model");
+      if (idx >= 0) {
+        const copy = [...cur];
+        copy[idx] = { ...copy[idx], title: chosen.title, modelUrl: chosen.url, explode: 0 };
+        return copy;
+      }
+      return [
+        ...cur,
+        {
+          id: `model-${Date.now()}`,
+          kind: "model",
+          title: chosen.title,
+          modelUrl: chosen.url,
+          x: window.innerWidth * 0.52,
+          y: window.innerHeight * 0.48,
+          scale: 1,
+          yaw: 0.3,
+          pitch: 0.06,
+          roll: 0,
+          explode: 0,
+        },
+      ];
+    });
+    setGestureBanner(`Projected Stark Schematic: ${chosen.title}`);
+  };
 
   const toggleOrbs = () => {
     audioFx.playBloom();
@@ -375,7 +510,7 @@ export function AirStageView({
           { title: "Hulkbuster", modelUrl: "/api/generated/models/hulkbuster.glb" },
           { title: "Fighter Jet", modelUrl: "/api/generated/models/fighter_jet.glb" },
           { title: "Quantum Core", modelUrl: "/api/generated/models/quantum_core.glb" },
-          { title: "Supercar", url: "/api/generated/models/sports_car.glb" },
+          { title: "Arc Reactor", modelUrl: "/api/generated/models/arc_reactor_mk_vii.glb" },
           { title: "Screen Scan", cmd: "What is on my screen?" },
         ];
         const spawned: AirBoardItem[] = orbDefs.map((o, idx) => {
@@ -390,13 +525,14 @@ export function AirStageView({
             scale: 1,
             yaw: 0,
             pitch: 0,
+            roll: 0,
             explode: 0,
             action: () => {
               if ("cmd" in o && o.cmd) {
                 onRunCommand(o.cmd);
-                spawnGlassCard("SCREEN VISION", "Analyzing active window via WinRT OCR + Ollama...");
+                spawnGlassCard("SCREEN VISION", "Scanning screen via WinRT OCR + Ollama...");
               } else {
-                const mUrl = ("modelUrl" in o ? o.modelUrl : o.url) || PRESET_PROPS[0].url;
+                const mUrl = ("modelUrl" in o ? o.modelUrl : PRESET_PROPS[0].url) || PRESET_PROPS[0].url;
                 spawnModelOnBoard(o.title, mUrl);
               }
             },
@@ -423,6 +559,7 @@ export function AirStageView({
         scale: 1.0,
         yaw: 0.3,
         pitch: 0.06,
+        roll: 0,
         explode: 0,
       };
       return [...cur.filter((k) => k.id !== "empty"), next].slice(-9);
@@ -438,11 +575,12 @@ export function AirStageView({
         kind: "card",
         title,
         body,
-        x: window.innerWidth * 0.65,
+        x: window.innerWidth * 0.68,
         y: window.innerHeight * 0.42,
         scale: 0.95,
         yaw: 0,
         pitch: 0,
+        roll: 0,
         explode: 0,
       },
     ]);
@@ -455,7 +593,18 @@ export function AirStageView({
     const cx = window.innerWidth * 0.5;
     const cy = window.innerHeight * 0.48;
     setItems([
-      { id: "core-ring", kind: "widget", title: "J.A.R.V.I.S.", x: cx, y: cy, scale: 1, yaw: 0, pitch: 0, explode: 0 },
+      {
+        id: "core-ring",
+        kind: "widget",
+        title: "J.A.R.V.I.S.",
+        x: cx,
+        y: cy,
+        scale: 1,
+        yaw: 0,
+        pitch: 0,
+        roll: 0,
+        explode: 0,
+      },
     ]);
     setGestureBanner("Clap / Reset -> Core Ring Center Stage");
   }
@@ -469,7 +618,7 @@ export function AirStageView({
       setCameras(res.devices);
       setCamIdx(res.activeIndex);
       if (deviceId) localStorage.setItem("jarvis-cam-id", deviceId);
-      setGestureBanner(`Camera Ready: ${res.label} — Show hand(s) to interact`);
+      setGestureBanner(`Mark 85 AR Visor Online (${res.label}) — All 13 Hand + Head Gestures Active`);
     } catch (err) {
       setCamError(err instanceof Error ? err.message : "Camera unavailable — mouse spatial mode active");
     }
@@ -485,19 +634,19 @@ export function AirStageView({
     initCameraStream(cameras[nextIdx].deviceId);
   }
 
-  // Hotkeys R (respawn), C (cycle camera), D (debug telemetry) matching Barehands
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.target as HTMLElement)?.tagName === "INPUT") return;
       if (e.key === "r" || e.key === "R") resetAirBoard();
       if (e.key === "c" || e.key === "C") cycleNextCamera();
       if (e.key === "d" || e.key === "D") setShowDebug((v) => !v);
+      if (e.key === "h" || e.key === "H") setSuitHudOn((v) => !v);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   });
 
-  // Main Barehands Camera + MediaPipe Gesture Loop
+  // Main Multimodal Barehands Hand + Face Landmarker Loop
   useEffect(() => {
     if (!camActive) {
       if (videoRef.current?.srcObject) {
@@ -510,14 +659,18 @@ export function AirStageView({
     let cancelled = false;
     let rafId = 0;
     const filters: [HandFilterState, HandFilterState] = [createHandFilterState(), createHandFilterState()];
+    const faceFilter: FaceFilterState = createFaceFilterState();
     let lastVidTime = -1;
     let clapHist: { ts: number; d: number }[] = [];
     let lastClapT = 0;
+    let pullApartBase: number | null = null;
+    let lastPullApartT = 0;
     let fpsCount = 0;
     let fpsT0 = performance.now();
     let measuredFps = 0;
+    let frameIdx = 0;
+    let lastFaceHud: TrackedFaceHUD | null = null;
 
-    // Per-hand grab & claw states
     const grabs: Record<
       number,
       {
@@ -535,7 +688,7 @@ export function AirStageView({
         basePitch: number;
       } | null
     > = { 0: null, 1: null };
-    let twoHandScale: { itemId: string; d0: number; s0: number } | null = null;
+    let twoHandScale: { itemId: string; d0: number; s0: number; ang0: number; r0: number } | null = null;
     let emptyScrub: { itemId: string; startX: number; baseEx: number; engaged: boolean } | null = null;
     const clawState: Record<number, { targetId: string | null; strainStart: number }> = {
       0: { targetId: null, strainStart: 0 },
@@ -545,15 +698,22 @@ export function AirStageView({
     (async () => {
       await initCameraStream(localStorage.getItem("jarvis-cam-id"));
       if (cancelled) return;
-      let landmarker = null;
+      let handLm: HandLandmarker | null = null;
+      let faceLm: FaceLandmarker | null = null;
       try {
-        landmarker = await getSharedHandLandmarker();
+        handLm = await getSharedHandLandmarker();
       } catch (err) {
         if (!cancelled) {
           setCamError(`Hand tracker load note: ${err instanceof Error ? err.message : String(err)}`);
         }
         return;
       }
+      // FaceLandmarker loads asynchronously as optional visor enhancer
+      getSharedFaceLandmarker()
+        .then((fl) => {
+          if (!cancelled) faceLm = fl;
+        })
+        .catch(() => {});
 
       const loop = () => {
         if (cancelled) return;
@@ -570,6 +730,28 @@ export function AirStageView({
           const ctx = canvas.getContext("2d");
           if (ctx) {
             ctx.clearRect(0, 0, vw, vh);
+
+            // Render Repulsor Shockwaves on Canvas
+            if (shockwavesRef.current.length) {
+              ctx.save();
+              for (const sw of shockwavesRef.current) {
+                sw.r += 24;
+                sw.alpha *= 0.91;
+                ctx.beginPath();
+                ctx.arc(sw.x, sw.y, sw.r, 0, Math.PI * 2);
+                ctx.strokeStyle = `rgba(255, 190, 50, ${sw.alpha})`;
+                ctx.lineWidth = 4;
+                ctx.stroke();
+
+                ctx.beginPath();
+                ctx.arc(sw.x, sw.y, sw.r * 0.68, 0, Math.PI * 2);
+                ctx.strokeStyle = `rgba(0, 240, 255, ${sw.alpha * 0.8})`;
+                ctx.lineWidth = 2;
+                ctx.stroke();
+              }
+              shockwavesRef.current = shockwavesRef.current.filter((sw) => sw.alpha > 0.04 && sw.r < sw.maxR);
+              ctx.restore();
+            }
 
             // Render Air Laser Sketch Strokes
             if (laserStrokesRef.current.length) {
@@ -590,9 +772,10 @@ export function AirStageView({
               ctx.restore();
             }
 
-            if (vid.currentTime !== lastVidTime && landmarker) {
+            if (vid.currentTime !== lastVidTime && handLm) {
               lastVidTime = vid.currentTime;
               const now = performance.now();
+              frameIdx++;
               fpsCount++;
               if (now - fpsT0 >= 1000) {
                 measuredFps = fpsCount;
@@ -600,7 +783,33 @@ export function AirStageView({
                 fpsT0 = now;
               }
 
-              const res = landmarker.detectForVideo(vid, now);
+              // Run Face/Head tracking every 2nd video frame for blazing 60fps smoothness
+              if (faceLm && suitHudRef.current && frameIdx % 2 === 0) {
+                try {
+                  const fRes = faceLm.detectForVideo(vid, now);
+                  const fLms = fRes.faceLandmarks?.[0];
+                  const fBs = fRes.faceBlendshapes?.[0]?.categories;
+                  lastFaceHud = analyzeFaceHUD(fLms, fBs, vw, vh, vid.videoWidth, vid.videoHeight, faceFilter, now);
+                  setFaceState(lastFaceHud);
+                  if (lastFaceHud.nodYes) {
+                    audioFx.playNodConfirm();
+                    cycleShowcaseProp();
+                    setGestureBanner("HEAD NOD -> Cycling Next Stark Hologram");
+                  } else if (lastFaceHud.shakeNo) {
+                    audioFx.playShakeCancel();
+                    setItems((cur) => cur.map((k) => (k.kind === "model" ? { ...k, explode: 0 } : k)));
+                    setGestureBanner("HEAD SHAKE -> Assembling Hologram");
+                  }
+                } catch {
+                  /* ignore transient face errors */
+                }
+              }
+
+              if (lastFaceHud && suitHudRef.current) {
+                drawStarkVisorFaceHUD(ctx, lastFaceHud, now);
+              }
+
+              const res = handLm.detectForVideo(vid, now);
               const rawHands = (res.landmarks || []).slice(0, 2);
               const tracked: TrackedHand[] = rawHands.map((lms, idx) =>
                 analyzeSingleHand(idx, lms, vw, vh, vid.videoWidth, vid.videoHeight, filters[idx], now)
@@ -608,7 +817,6 @@ export function AirStageView({
 
               drawCyberHandOverlay(ctx, tracked, vw, vh, vid.videoWidth, vid.videoHeight);
 
-              // Draw Barehands cursor rings cleanly
               for (const h of tracked) {
                 ctx.save();
                 ctx.beginPath();
@@ -619,27 +827,51 @@ export function AirStageView({
                 ctx.restore();
               }
 
-              // Two-Hand Clap Detection -> Board Clean & Core Center Stage
+              const curItems = [...itemsRef.current];
+              let mutated = false;
+
+              if (tracked.length) {
+                setActivePose(tracked[0].pose);
+              } else {
+                setActivePose("IDLE");
+              }
+
+              // Two-Hand Interactions: CLAP (reset) & PULL APART (Explode!)
               if (tracked.length === 2 && !tracked[0].pinched && !tracked[1].pinched) {
-                const palmD =
-                  Math.hypot(tracked[0].screenX - tracked[1].screenX, tracked[0].screenY - tracked[1].screenY) /
-                  Math.max(40, vw * 0.25);
-                clapHist.push({ ts: now, d: palmD });
+                const handDist =
+                  Math.hypot(tracked[0].palmCenterX - tracked[1].palmCenterX, tracked[0].palmCenterY - tracked[1].palmCenterY) /
+                  Math.max(40, vw);
+                clapHist.push({ ts: now, d: handDist });
                 clapHist = clapHist.filter((s) => now - s.ts < 550);
                 const maxD = Math.max(...clapHist.map((s) => s.d));
-                if (maxD > 0.85 && palmD < 0.26 && now - lastClapT > 1800) {
+                if (maxD > 0.25 && handDist < 0.08 && now - lastClapT > 1800) {
                   lastClapT = now;
                   clapHist = [];
                   resetAirBoard();
                 }
+
+                // Dual Pull Apart: two open hands spread apart rapidly -> EXPLODE!
+                if (tracked[0].palmOpen && tracked[1].palmOpen) {
+                  if (pullApartBase === null && handDist < 0.22) {
+                    pullApartBase = handDist;
+                  } else if (pullApartBase !== null && handDist - pullApartBase > 0.22 && now - lastPullApartT > 1500) {
+                    lastPullApartT = now;
+                    pullApartBase = null;
+                    audioFx.playSnapPull();
+                    for (const it of curItems) {
+                      if (it.kind === "model") it.explode = 1;
+                    }
+                    mutated = true;
+                    setGestureBanner("TWO-HAND PULL APART -> STARK EXPLODED SCHEMATIC!");
+                  }
+                } else {
+                  pullApartBase = null;
+                }
               } else {
                 clapHist = [];
+                pullApartBase = null;
               }
 
-              const curItems = [...itemsRef.current];
-              let mutated = false;
-
-              // Find hit item helper
               const hitAt = (sx: number, sy: number): AirBoardItem | undefined => {
                 for (let idx = curItems.length - 1; idx >= 0; idx--) {
                   const it = curItems[idx];
@@ -652,19 +884,24 @@ export function AirStageView({
                 return undefined;
               };
 
-              // Two-Hand Stretch Zoom if both hands pinched
+              // Two-Hand Pinch Stretch + Roll Steering Tilt
               if (tracked.length === 2 && tracked[0].pinched && tracked[1].pinched) {
+                const midX = (tracked[0].screenX + tracked[1].screenX) * 0.5;
+                const midY = (tracked[0].screenY + tracked[1].screenY) * 0.5;
                 const target =
                   (grabs[0] && curItems.find((k) => k.id === grabs[0]!.itemId)) ||
                   (grabs[1] && curItems.find((k) => k.id === grabs[1]!.itemId)) ||
-                  hitAt((tracked[0].screenX + tracked[1].screenX) * 0.5, (tracked[0].screenY + tracked[1].screenY) * 0.5);
+                  hitAt(midX, midY) ||
+                  curItems.find((k) => k.kind === "model");
                 if (target) {
                   const dist = Math.hypot(tracked[0].screenX - tracked[1].screenX, tracked[0].screenY - tracked[1].screenY);
+                  const ang = Math.atan2(tracked[1].screenY - tracked[0].screenY, tracked[1].screenX - tracked[0].screenX);
                   if (!twoHandScale || twoHandScale.itemId !== target.id) {
-                    twoHandScale = { itemId: target.id, d0: Math.max(30, dist), s0: target.scale };
-                    setGestureBanner(`Two-Hand Stretch -> Scaling ${target.title}`);
+                    twoHandScale = { itemId: target.id, d0: Math.max(30, dist), s0: target.scale, ang0: ang, r0: target.roll };
+                    setGestureBanner(`Two-Hand Stretch & Roll -> ${target.title}`);
                   } else {
-                    target.scale = Math.max(0.45, Math.min(2.35, twoHandScale.s0 * (dist / twoHandScale.d0)));
+                    target.scale = Math.max(0.45, Math.min(2.6, twoHandScale.s0 * (dist / twoHandScale.d0)));
+                    target.roll = twoHandScale.r0 + (ang - twoHandScale.ang0) * 0.7;
                     mutated = true;
                   }
                 }
@@ -672,9 +909,52 @@ export function AirStageView({
                 twoHandScale = null;
               }
 
-              // Per-hand interactions
+              // Per-Hand Gestures (13 Full Gestures!)
               for (const h of tracked) {
-                // Air Laser Drawing when pointing and mode active
+                // 1. Repulsor Blast Shockwave on palm thrust
+                if (h.repulsor) {
+                  audioFx.playRepulsorBlast();
+                  shockwavesRef.current.push({ x: h.palmCenterX, y: h.palmCenterY, r: 22, maxR: Math.max(vw, vh) * 0.6, alpha: 0.95 });
+                  for (const it of curItems) {
+                    if (it.kind === "model") {
+                      it.yaw += 1.65;
+                      it.explode = it.explode > 0.4 ? 0 : 0.75;
+                    }
+                  }
+                  mutated = true;
+                  setGestureBanner("IRON MAN REPULSOR BLAST -> SHOCKWAVE IMPACT!");
+                }
+
+                // 2. Discrete Pose Commands on fresh entry
+                if (h.justEnteredPose === "PEACE") {
+                  cycleHoloStyle();
+                  setGestureBanner("PEACE ✌️ -> Cycled Hologram Render Spectrum");
+                } else if (h.justEnteredPose === "SHAKA") {
+                  cycleShowcaseProp();
+                } else if (h.justEnteredPose === "THREE") {
+                  audioFx.playTargetLock();
+                  onToggleMic();
+                  setGestureBanner("3 FINGERS -> Toggled J.A.R.V.I.S. Voice Microphone!");
+                } else if (h.justEnteredPose === "THUMBS_UP") {
+                  audioFx.playNodConfirm();
+                  onRunCommand("take screenshot");
+                  setGestureBanner("THUMBS UP 👍 -> Stark Approval / Screenshot Captured!");
+                } else if (h.justEnteredPose === "THUMBS_DOWN") {
+                  audioFx.playShakeCancel();
+                  for (const it of curItems) {
+                    if (it.kind === "model") it.explode = 0;
+                  }
+                  mutated = true;
+                  setGestureBanner("THUMBS DOWN 👎 -> Assembled Schematic Components");
+                }
+
+                // 3. Swipe Left / Right -> Carousel Model Switch
+                if (h.swipeDir) {
+                  cycleShowcaseProp();
+                  setGestureBanner(`SWIPE ${h.swipeDir.toUpperCase()} -> Switched Hologram`);
+                }
+
+                // 4. Pointing Air Draw Laser Trail
                 if (airDrawRef.current && h.pointing) {
                   if (!drawingStrokeRef.current[h.index]) {
                     laserStrokesRef.current.push([{ x: h.indexTipX, y: h.indexTipY }]);
@@ -687,7 +967,7 @@ export function AirStageView({
                   drawingStrokeRef.current[h.index] = false;
                 }
 
-                // Pinch start
+                // 5. Pinch Grab / 3D Rotate / Empty Explode Scrub
                 if (h.pinched && !h.wasPinched && h.speedPx < 900) {
                   const target = hitAt(h.screenX, h.screenY);
                   if (target) {
@@ -728,7 +1008,7 @@ export function AirStageView({
                         g.holdStartT = now;
                         g.holdAnchorX = h.screenX;
                         g.holdAnchorY = h.screenY;
-                      } else if (now - g.holdStartT > 750) {
+                      } else if (now - g.holdStartT > 680) {
                         g.spinLatch = true;
                         target.spinLocked = true;
                         g.baseYaw = target.yaw;
@@ -736,7 +1016,7 @@ export function AirStageView({
                         g.startX = h.screenX;
                         g.startY = h.screenY;
                         audioFx.playModeSwitch();
-                        setGestureBanner(`3D Rotate Locked -> Move hand to spin ${target.title}`);
+                        setGestureBanner(`3D Rotate Locked -> Spin ${target.title} in mid-air`);
                       }
                     }
 
@@ -751,7 +1031,6 @@ export function AirStageView({
                     }
                   }
                 } else if (h.pinched && emptyScrub && !grabs[h.index]) {
-                  // Empty pinch dragged sideways -> Exploded Schematic Scrub!
                   const target = curItems.find((k) => k.id === emptyScrub!.itemId);
                   if (target) {
                     const dx = h.screenX - emptyScrub.startX;
@@ -775,11 +1054,8 @@ export function AirStageView({
                       const travel = Math.hypot(h.screenX - g.startX, h.screenY - g.startY);
                       const dur = now - g.startT;
                       if (travel < 26 && dur < 520) {
-                        if (target.id === "core-ring") {
-                          toggleOrbs();
-                        } else if (target.kind === "orb" && target.action) {
-                          target.action();
-                        }
+                        if (target.id === "core-ring") toggleOrbs();
+                        else if (target.kind === "orb" && target.action) target.action();
                       } else {
                         audioFx.playRelease();
                       }
@@ -789,11 +1065,11 @@ export function AirStageView({
                   }
                 }
 
-                // THE CLAW (Force Pull): Aim ray -> Strain -> Snap pulls across room!
+                // 6. THE CLAW Force-Pull
                 const cl = clawState[h.index];
                 if (h.claw && !grabs[h.index]) {
                   let best: AirBoardItem | null = null;
-                  let bestDot = 0.88;
+                  let bestDot = 0.86;
                   for (const it of curItems) {
                     if (it.kind === "orb") continue;
                     const vx = it.x - h.screenX;
@@ -810,11 +1086,12 @@ export function AirStageView({
                     if (cl.targetId !== best.id) {
                       cl.targetId = best.id;
                       cl.strainStart = now;
+                      audioFx.playRepulsorCharge();
                     }
                     const strain = Math.min(1, (now - cl.strainStart) / 1400);
                     best.strain = strain;
                     mutated = true;
-                    setGestureBanner(`Claw Aiming at ${best.title} (${Math.round(strain * 100)}%) -> Snap shut to pull!`);
+                    setGestureBanner(`FORCE PULL LOCK ${best.title} (${Math.round(strain * 100)}%) -> SNAP SHUT!`);
                   }
                 } else if (cl.targetId) {
                   const locked = curItems.find((k) => k.id === cl.targetId);
@@ -833,7 +1110,6 @@ export function AirStageView({
                 }
               }
 
-              // Release stale grabs when hand vanishes
               for (const idx of [0, 1]) {
                 if (!tracked.some((h) => h.index === idx) && grabs[idx]) {
                   const target = curItems.find((k) => k.id === grabs[idx]!.itemId);
@@ -843,19 +1119,17 @@ export function AirStageView({
                 }
               }
 
-              if (mutated) {
-                setItems(curItems);
-              }
+              if (mutated) setItems(curItems);
 
               if (tracked.length) {
                 const h0 = tracked[0];
                 setDebugText(
-                  `FPS:${measuredFps} Hands:${tracked.length} r:${h0.pinchRatio.toFixed(2)} aspect:${h0.palmAspect.toFixed(2)} ` +
+                  `FPS:${measuredFps} Pose:${h0.pose} r:${h0.pinchRatio.toFixed(2)} ` +
                     `c:${h0.c8.toFixed(1)}/${h0.c12.toFixed(1)}/${h0.c16.toFixed(1)}/${h0.c20.toFixed(1)} ` +
-                    `${h0.pinched ? "[PINCH]" : h0.claw ? "[CLAW]" : h0.pointing ? "[POINT]" : h0.palmOpen ? "[OPEN]" : "[IDLE]"}`
+                    `Face:${lastFaceHud?.detected ? "LOCK" : "SCAN"}`
                 );
               } else {
-                setDebugText(`FPS:${measuredFps} | Show hand(s) in camera`);
+                setDebugText(`FPS:${measuredFps} | Pose:SCAN | Face:${lastFaceHud?.detected ? "LOCK" : "SCAN"}`);
               }
             }
           }
@@ -874,7 +1148,6 @@ export function AirStageView({
     };
   }, [camActive]);
 
-  // Smooth Mouse Spatial Fallback so cards & 3D holograms also respond without hands
   function onItemPointerDown(item: AirBoardItem, e: React.PointerEvent) {
     if ((e.target as HTMLElement).closest("button, input")) return;
     e.stopPropagation();
@@ -921,6 +1194,12 @@ export function AirStageView({
     dragMouseRef.current = null;
   }
 
+  const horizonTiltStyle = {
+    transform: `translate(-50%, -50%) rotate(${(-faceState.rollDeg * 0.5).toFixed(1)}deg) translateY(${(
+      faceState.pitchDeg * 0.9
+    ).toFixed(1)}px)`,
+  };
+
   return (
     <div
       ref={stageRef}
@@ -929,7 +1208,6 @@ export function AirStageView({
       onPointerUp={onStagePointerUp}
       onContextMenu={(e) => e.preventDefault()}
     >
-      {/* Fullscreen Mirrored Camera Background */}
       <video
         ref={videoRef}
         autoPlay
@@ -940,6 +1218,37 @@ export function AirStageView({
       <div className="air-cam-vignette" />
       <canvas ref={overlayCanvasRef} className="air-overlay-canvas" />
 
+      {/* TONY STARK HELMET VISOR OVERLAY (Corner Reticles + Live Horizon Ladder + Gauges) */}
+      {suitHudOn && (
+        <div className="stark-suit-hud">
+          <div className="stark-corner tl" />
+          <div className="stark-corner tr" />
+          <div className="stark-corner bl" />
+          <div className="stark-corner br" />
+
+          {/* Artificial Horizon Pitch Ladder driven live by head pose */}
+          <div className="stark-horizon" style={horizonTiltStyle}>
+            <div className="stark-horizon-wing left" />
+            <div className="stark-horizon-dot" />
+            <div className="stark-horizon-wing right" />
+          </div>
+
+          <div className="stark-side-gauge left mono">
+            <div className="stark-gauge-title">STARK MK-85 // OS V10.0</div>
+            <div>ARC CORE: 100% NOMINAL</div>
+            <div>CPU LOAD: {telemetry.cpu_percent}%</div>
+            <div>RTX GPU : {telemetry.gpu_percent !== null && telemetry.gpu_percent !== undefined ? `${Math.round(telemetry.gpu_percent)}% · ${telemetry.gpu_temp_c}°C` : "ONLINE"}</div>
+          </div>
+
+          <div className="stark-side-gauge right mono">
+            <div className="stark-gauge-title">GESTURE VECTOR // {activePose}</div>
+            <div>FACE ID : {faceState.detected ? "STARK_SIR LOCK" : "SCANNING..."}</div>
+            <div>AUDIO   : {speaking ? "TRANSMITTING" : listening ? "ARMED" : "STANDBY"}</div>
+            <div>ADB LINK: {phoneConnected ? phoneModel || "CONNECTED" : "WAITING"}</div>
+          </div>
+        </div>
+      )}
+
       {/* Top Gesture Status Ribbon */}
       <div className="air-gesture-ribbon mono">
         <Hand size={13} color="#00f0ff" />
@@ -949,6 +1258,25 @@ export function AirStageView({
       {showDebug && (
         <div className="air-debug-box mono">
           {debugText || "Waiting for MediaPipe tracker..."}
+        </div>
+      )}
+
+      {showGuide && (
+        <div className="stark-guide-drawer mono">
+          <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 8, color: "#ffd166", fontWeight: 700 }}>
+            <span>STARK LAB GESTURE MATRIX (14 MODES)</span>
+            <button type="button" className="air-mini-btn" onClick={() => setShowGuide(false)}>
+              CLOSE
+            </button>
+          </div>
+          <div className="stark-guide-grid">
+            {GESTURE_GUIDE.map((g) => (
+              <div key={g.gesture} className="stark-guide-item">
+                <span style={{ color: "#00f0ff", fontWeight: 700 }}>{g.gesture}:</span>{" "}
+                <span style={{ color: "#cbd5e1" }}>{g.effect}</span>
+              </div>
+            ))}
+          </div>
         </div>
       )}
 
@@ -1020,6 +1348,7 @@ export function AirStageView({
                   holoStyle={holoStyle}
                   yaw={it.yaw}
                   pitch={it.pitch}
+                  roll={it.roll}
                   explode={it.explode}
                   speaking={speaking}
                 />
@@ -1076,9 +1405,10 @@ export function AirStageView({
                     </div>
                   )}
                   <div>
-                    BAT: {telemetry.battery_percent !== null ? `${telemetry.battery_percent}%` : "AC"} · {phoneConnected ? `PHONE: ${phoneModel}` : "ADB: WAIT"}
+                    BAT: {telemetry.battery_percent !== null ? `${telemetry.battery_percent}%` : "AC"} ·{" "}
+                    {phoneConnected ? `PHONE: ${phoneModel}` : "ADB: WAIT"}
                   </div>
-                  <div style={{ color: "#a5f3fc", marginTop: 4 }}>{lastReply || "Ready for voice or barehands command."}</div>
+                  <div style={{ color: "#a5f3fc", marginTop: 4 }}>{lastReply || "Stark systems online."}</div>
                 </div>
               ) : (
                 <div className="air-glass-body">{it.body || lastReply}</div>
@@ -1088,23 +1418,19 @@ export function AirStageView({
         })}
       </div>
 
-      {/* Bottom Barehands Spatial Toolbar */}
+      {/* Bottom Stark Lab Toolbar */}
       <div className="air-toolbar">
         <button type="button" className={`btn-holo ${camActive ? "active" : ""}`} onClick={() => setCamActive((v) => !v)}>
           <Camera size={12} /> {camActive ? "Cam On" : "Cam Off"}
         </button>
         <button type="button" className="btn-holo" onClick={cycleNextCamera} title="Shortcut: C">
-          <RefreshCw size={12} /> Switch Cam (C)
+          <RefreshCw size={12} /> Cam (C)
         </button>
-        <button
-          type="button"
-          className="btn-holo"
-          onClick={() => {
-            setHoloStyle((s) => (s === "cyan" ? "gold" : s === "gold" ? "armor" : "cyan"));
-            audioFx.playModeSwitch();
-          }}
-        >
-          <Sparkles size={12} /> Mode: {holoStyle.toUpperCase()}
+        <button type="button" className={`btn-holo ${suitHudOn ? "active" : ""}`} onClick={() => setSuitHudOn((v) => !v)}>
+          <Shield size={12} color="#ffd166" /> Suit HUD
+        </button>
+        <button type="button" className="btn-holo" onClick={cycleHoloStyle}>
+          <Sparkles size={12} /> {holoStyle.toUpperCase()}
         </button>
         <button
           type="button"
@@ -1115,7 +1441,25 @@ export function AirStageView({
             audioFx.playSnapPull();
           }}
         >
-          <Layers size={12} /> Explode All
+          <Layers size={12} /> Explode
+        </button>
+        <button
+          type="button"
+          className="btn-holo"
+          onClick={() => {
+            audioFx.playRepulsorBlast();
+            shockwavesRef.current.push({
+              x: window.innerWidth * 0.5,
+              y: window.innerHeight * 0.5,
+              r: 25,
+              maxR: 600,
+              alpha: 0.95,
+            });
+            setItems((cur) => cur.map((k) => (k.kind === "model" ? { ...k, yaw: k.yaw + 1.4, explode: 0.65 } : k)));
+            setGestureBanner("MANUAL REPULSOR PULSE -> TEST FIRED");
+          }}
+        >
+          <Zap size={12} color="#ffd166" /> Repulsor
         </button>
         <button type="button" className={`btn-holo ${airDrawOn ? "active" : ""}`} onClick={() => setAirDrawOn((v) => !v)}>
           <PenTool size={12} /> Air Draw
@@ -1125,21 +1469,20 @@ export function AirStageView({
             <Eraser size={12} /> Clear Ink
           </button>
         )}
-        <button type="button" className={`btn-holo ${showDebug ? "active" : ""}`} onClick={() => setShowDebug((v) => !v)}>
-          <Terminal size={12} /> Debug (D)
+        <button type="button" className={`btn-holo ${listening ? "active" : ""}`} onClick={onToggleMic}>
+          <Mic size={12} /> {listening ? "Listening" : "Mic"}
         </button>
-        <button
-          type="button"
-          className="btn-holo"
-          onClick={() => {
-            const pick = PRESET_PROPS[Math.floor(Math.random() * PRESET_PROPS.length)];
-            spawnModelOnBoard(pick.title, pick.url);
-          }}
-        >
-          + Spawn 3D
+        <button type="button" className="btn-holo" onClick={cycleShowcaseProp}>
+          Next Model
+        </button>
+        <button type="button" className={`btn-holo ${showGuide ? "active" : ""}`} onClick={() => setShowGuide((v) => !v)}>
+          <HelpCircle size={12} /> Gestures
+        </button>
+        <button type="button" className={`btn-holo ${showDebug ? "active" : ""}`} onClick={() => setShowDebug((v) => !v)}>
+          <Terminal size={12} /> Debug
         </button>
         <button type="button" className="btn-holo" onClick={resetAirBoard}>
-          Reset (R)
+          Reset
         </button>
       </div>
     </div>

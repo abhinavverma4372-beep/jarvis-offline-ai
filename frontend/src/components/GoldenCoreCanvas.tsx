@@ -339,6 +339,20 @@ export function GoldenCoreCanvas({
     tickRing.rotation.set(0.32, 0.2, 0);
     coreGroup.add(tickRing);
 
+    // Voice-Reactive Radial Equalizer Spectrum Ring (pulses with J.A.R.V.I.S. voice)
+    const eqCount = 64;
+    const eqPos = new Float32Array(eqCount * 6);
+    const eqGeo = new THREE.BufferGeometry();
+    eqGeo.setAttribute("position", new THREE.BufferAttribute(eqPos, 3));
+    const eqMat = new THREE.LineBasicMaterial({
+      color: 0xffd166,
+      transparent: true,
+      opacity: 0.22,
+      blending: THREE.AdditiveBlending,
+    });
+    const eqRing = new THREE.LineSegments(eqGeo, eqMat);
+    coreGroup.add(eqRing);
+
     // 4. Outer Delicate Amber Ember Dust Swarm (crisp pinpoint dust around sphere)
     const cloudCount = 1600;
     const cloudPos = new Float32Array(cloudCount * 3);
@@ -582,6 +596,25 @@ export function GoldenCoreCanvas({
       cloudMat.size = 0.032 + speakMix * 0.01 * vocalWave;
       tickMat.opacity = (0.38 + speakMix * 0.35) * opacityMul;
       rayMat.opacity = (0.28 + speakMix * 0.56 + listenMix * 0.12) * opacityMul;
+      eqMat.opacity = (0.14 + speakMix * 0.68 + listenMix * 0.12) * opacityMul;
+      eqMat.color.lerp(tgtCore, Math.min(1, dt * 5));
+
+      const eqAttr = eqGeo.getAttribute("position") as THREE.BufferAttribute;
+      const eqArr = eqAttr.array as Float32Array;
+      for (let i = 0; i < eqCount; i++) {
+        const a = (i / eqCount) * Math.PI * 2;
+        const spec = 0.4 + 0.6 * Math.abs(Math.sin(t * (4.0 + speakMix * 12.0) + i * 0.45) * Math.cos(t * 7.2 - i * 0.22));
+        const rStart = 1.15;
+        const rEnd = rStart + 0.04 + spec * (0.04 + speakMix * 0.26 + listenMix * 0.05);
+        eqArr[i * 6] = Math.cos(a) * rStart;
+        eqArr[i * 6 + 1] = Math.sin(a) * rStart;
+        eqArr[i * 6 + 2] = 0;
+        eqArr[i * 6 + 3] = Math.cos(a) * rEnd;
+        eqArr[i * 6 + 4] = Math.sin(a) * rEnd;
+        eqArr[i * 6 + 5] = 0;
+      }
+      eqAttr.needsUpdate = true;
+      eqRing.rotation.z += dt * (0.12 + speakMix * 0.45);
 
       if (bloomPass) {
         bloomPass.strength = (0.34 + listenMix * 0.06 + speakMix * (0.2 + 0.08 * vocalWave)) * (1.0 - dimLerp * 0.6);
