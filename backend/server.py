@@ -177,22 +177,48 @@ def record_and_broadcast_command(source: str, user_text: str, result: dict[str, 
 
 
 def on_voice_transcript(text: str, confidence: float) -> None:
-    manager.broadcast_threadsafe({"type": "subtitle", "text": text})
-    result = brain.handle_command(text, source="voice")
+    p = memory.personalization
+    wake_phrase = str(p.get("assistant_name", "jarvis")).strip() or "jarvis"
+    contacts = list((phone.get_config().get("contacts") or {}).keys())
+    from .speech_corrector import correct_transcript
+
+    cleaned_text = correct_transcript(text, assistant_name=wake_phrase, contacts=contacts)
+    manager.broadcast_threadsafe({"type": "subtitle", "text": cleaned_text or text})
+    result = brain.handle_command(cleaned_text or text, source="voice")
     if result["intent"] == "ignored_no_wake":
         return
-    record_and_broadcast_command("voice", text, result, confidence=confidence)
+    record_and_broadcast_command("voice", cleaned_text or text, result, confidence=confidence)
 
 
 def on_voice_status(status: str) -> None:
-    manager.broadcast_threadsafe({"type": "voice_status", "status": status})
+    manager.broadcast_threadsafe({"type": "voice_status", "status": status, "voice": voice.info()})
+
+
+def on_voice_activity(activity: dict[str, Any]) -> None:
+    manager.broadcast_threadsafe({"type": "voice_activity", "activity": activity})
 
 
 voice = OfflineVoiceListener(
     on_transcript=on_voice_transcript,
     on_status=on_voice_status,
     is_speaking=lambda: speaker.speaking,
+    on_activity=on_voice_activity,
+    prompt_provider=brain.get_whisper_context,
+    on_barge_in=speaker.stop_speaking,
 )
+
+
+def _apply_voice_prefs(restart_if_needed: bool = False) -> None:
+    p = memory.personalization
+    needs_restart = voice.configure(
+        model_pref=str(p.get("stt_model", "auto") or "auto"),
+        language_pref=str(p.get("stt_language", "auto") or "auto"),
+        sensitivity=str(p.get("stt_sensitivity", "balanced") or "balanced"),
+        device_pref=str(p.get("stt_device", "") or ""),
+        barge_in_enabled=bool(p.get("stt_barge_in", False)),
+    )
+    if restart_if_needed and needs_restart:
+        voice.restart()
 
 
 @app.on_event("startup")
@@ -202,6 +228,7 @@ async def on_startup() -> None:
         voice_name=str(memory.personalization.get("tts_voice", "")),
         rate=int(memory.personalization.get("tts_rate", 178) or 178),
     )
+    _apply_voice_prefs(restart_if_needed=False)
     if memory.personalization.get("auto_listen_on_start", True):
         voice.start()
     if memory.personalization.get("clap_wake"):
@@ -224,6 +251,7 @@ async def on_startup() -> None:
                         "ring_light": ring_light.status(),
                         "clap_status": clap.status,
                         "voice_status": voice.status,
+                        "voice": voice.info(),
                         "speaker": {"speaking": speaker.speaking, "muted": speaker.muted},
                         "brain": brain.offline_brain.status(),
                     }
@@ -309,6 +337,11 @@ class BrainConfigBody(BaseModel):
     tts_voice: str | None = None
     tts_rate: int | None = None
     youtube_handle: str | None = None
+    stt_model: str | None = None
+    stt_language: str | None = None
+    stt_sensitivity: str | None = None
+    stt_device: str | None = None
+    stt_barge_in: bool | None = None
 
 
 class WindowTileBody(BaseModel):
@@ -334,6 +367,7 @@ def get_state() -> dict[str, Any]:
         "memories": memory.list_memories(limit=30),
         "reminders": reminders.list_reminders(),
         "voice_status": voice.status,
+        "voice": voice.info(),
         "speaker": {
             "speaking": speaker.speaking,
             "muted": speaker.muted,
@@ -446,7 +480,12 @@ def scroller_video_ended(body: VideoEndedBody) -> dict[str, Any]:
 @app.post("/api/voice")
 def toggle_voice(body: VoiceToggleBody) -> dict[str, Any]:
     status = voice.start() if body.enabled else voice.stop()
-    return {"ok": True, "status": status}
+    return {"ok": True, "status": status, "voice": voice.info()}
+
+
+@app.get("/api/voice/info")
+def get_voice_info() -> dict[str, Any]:
+    return {"ok": True, "voice": voice.info()}
 
 
 @app.post("/api/tts")
@@ -515,12 +554,24 @@ def update_brain_config(body: BrainConfigBody) -> dict[str, Any]:
             "tts_voice": body.tts_voice,
             "tts_rate": body.tts_rate,
             "youtube_handle": body.youtube_handle,
+            "stt_model": body.stt_model,
+            "stt_language": body.stt_language,
+            "stt_sensitivity": body.stt_sensitivity,
+            "stt_device": body.stt_device,
+            "stt_barge_in": body.stt_barge_in,
         }
     )
     if body.tts_voice is not None or body.tts_rate is not None:
         speaker.configure(voice_name=body.tts_voice, rate=body.tts_rate)
+    _apply_voice_prefs(restart_if_needed=True)
     st = brain.offline_brain.status()
-    return {"ok": True, "brain": st, "personalization": p, "available_voices": speaker.available_voices}
+    return {
+        "ok": True,
+        "brain": st,
+        "personalization": p,
+        "available_voices": speaker.available_voices,
+        "voice": voice.info(),
+    }
 
 
 @app.get("/api/memory")

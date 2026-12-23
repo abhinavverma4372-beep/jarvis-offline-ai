@@ -63,6 +63,11 @@ class MemoryStore:
                 "tts_rate": 178,
                 "youtube_handle": "@jarvis_ai_spark",
                 "clap_wake": False,
+                "stt_model": "auto",
+                "stt_language": "auto",
+                "stt_sensitivity": "balanced",
+                "stt_device": "",
+                "stt_barge_in": False,
             },
         )
         self.workspaces: dict[str, dict[str, Any]] = self._load_json(

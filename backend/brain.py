@@ -14,6 +14,7 @@ from .offline_brain import OfflineBrain
 from .phone_controller import PhoneController
 from .ring_light import RingLightOverlay
 from .scroller import UniversalScroller
+from .speech_corrector import build_whisper_context, correct_transcript, matches_wake_word
 from .tts import OfflineSpeaker
 
 
@@ -165,21 +166,48 @@ class JarvisBrain:
 
         return None
 
+    def get_whisper_context(self) -> tuple[str, str]:
+        """Return personalized (initial_prompt, hotwords) grounded in user contacts & workspaces."""
+        p = self.memory.personalization
+        assistant = str(p.get("assistant_name", "Jarvis")).strip() or "Jarvis"
+        user_name = str(p.get("user_name", "Sir")).strip() or "Sir"
+        contacts = list((self.phone.get_config().get("contacts") or {}).keys())
+        workspaces = list(self.memory.workspaces.keys())
+        return build_whisper_context(
+            assistant_name=assistant,
+            user_name=user_name,
+            contacts=contacts,
+            workspaces=workspaces,
+        )
+
     def handle_command(self, raw_text: str, source: str = "hud") -> dict[str, Any]:
-        text = raw_text.strip()
         wake_phrase = str(self.memory.personalization.get("assistant_name", "jarvis")).lower().strip(".")
-        has_wake = "jarvis" in text.lower() or (wake_phrase and wake_phrase in text.lower())
+        if source == "voice":
+            contacts = list((self.phone.get_config().get("contacts") or {}).keys())
+            text = correct_transcript(raw_text, assistant_name=wake_phrase or "jarvis", contacts=contacts)
+        else:
+            text = raw_text.strip()
+
+        has_wake = matches_wake_word(text, assistant_name=wake_phrase or "jarvis")
         if source == "voice" and self.memory.personalization.get("wake_word_only"):
             if not has_wake and time.monotonic() > self.wake_until:
                 return {"intent": "ignored_no_wake", "reply": "", "action": "wake:ignored"}
             if has_wake:
                 self.wake_until = time.monotonic() + 22.0
 
-        lower = re.sub(r"^(?:hey\s+|hi\s+|hello\s+|ok\s+)?(?:j\.?a\.?r\.?v\.?i\.?s\.?)[,\s:-]*", "", text.lower()).strip()
+        wake_alt = "|".join(
+            [r"j\.?a\.?r\.?v\.?i\.?s\.?", "jervis", "javis", "jarves", re.escape(wake_phrase or "jarvis")]
+        )
+        lower = re.sub(rf"^(?:hey\s+|hi\s+|hello\s+|ok\s+)?(?:{wake_alt})[,\s:-]*", "", text.lower()).strip()
         if not lower:
             self.wake_until = time.monotonic() + 22.0
             name = self.memory.personalization.get("user_name", "Sir")
             return self._finish(text, "wake", f"Yes {name}, I am listening.", "wake", source=source)
+
+        # Quick verbal voice-interrupt
+        if lower in ("stop talking", "stop speaking", "be quiet", "shut up", "silence"):
+            self.speaker.stop_speaking()
+            return self._finish(text, "stop_speaking", "Standing by.", "tts:stop", speak=False, source=source)
 
         # Passively capture personal facts stated naturally (restored across sessions)
         self.memory.maybe_capture_personal_fact(text)

@@ -15,6 +15,8 @@ interface GoldenCoreCanvasProps {
   dockedRight?: boolean;
   showConstellation?: boolean;
   holoTheme?: HoloTheme;
+  voiceLevel?: number;
+  voiceHearing?: boolean;
 }
 
 function createGlowTexture(stops: [number, string][]): THREE.CanvasTexture {
@@ -58,10 +60,32 @@ export function GoldenCoreCanvas({
   dockedRight = false,
   showConstellation = false,
   holoTheme = "gold",
+  voiceLevel = 0,
+  voiceHearing = false,
 }: GoldenCoreCanvasProps) {
   const mountRef = useRef<HTMLDivElement | null>(null);
-  const stateRef = useRef({ speaking, listening, active, dimmed, dockedRight, showConstellation, holoTheme });
-  stateRef.current = { speaking, listening, active, dimmed, dockedRight, showConstellation, holoTheme };
+  const stateRef = useRef({
+    speaking,
+    listening,
+    active,
+    dimmed,
+    dockedRight,
+    showConstellation,
+    holoTheme,
+    voiceLevel,
+    voiceHearing,
+  });
+  stateRef.current = {
+    speaking,
+    listening,
+    active,
+    dimmed,
+    dockedRight,
+    showConstellation,
+    holoTheme,
+    voiceLevel,
+    voiceHearing,
+  };
 
   useEffect(() => {
     const container = mountRef.current;
@@ -503,6 +527,7 @@ export function GoldenCoreCanvas({
     const colCrimCore = new THREE.Color(0xfb7185);
     let smoothRotX = 0;
     let smoothRotY = 0;
+    let micMix = 0;
 
     const animate = (now: number) => {
       const dt = Math.min(0.05, (now - lastT) / 1000);
@@ -517,6 +542,8 @@ export function GoldenCoreCanvas({
         dockedRight: dock,
         showConstellation: showStars,
         holoTheme: theme,
+        voiceLevel: vLvl,
+        voiceHearing: vHear,
       } = stateRef.current;
 
       const tgtWire = theme === "cyan" ? colCyanWire : theme === "crimson" ? colCrimWire : colGoldWire;
@@ -535,6 +562,7 @@ export function GoldenCoreCanvas({
 
       speakMix += ((spk ? 1 : 0) - speakMix) * Math.min(1, dt * (spk ? 9.5 : 4.2));
       listenMix += ((lst ? 1 : 0) - listenMix) * Math.min(1, dt * 6.0);
+      micMix += ((vHear ? Math.max(0.42, vLvl) : vLvl * 0.6) - micMix) * Math.min(1, dt * 14.0);
       activeMix += ((act ? 1 : 0) - activeMix) * Math.min(1, dt * 5.0);
       dockLerp += ((dock ? 1 : 0) - dockLerp) * Math.min(1, dt * 6.5);
       dimLerp += ((dim && !dock ? 1 : 0) - dimLerp) * Math.min(1, dt * 6.5);
@@ -547,11 +575,11 @@ export function GoldenCoreCanvas({
         )
       );
 
-      const energy = Math.max(speakMix * (0.8 + 0.2 * vocalWave), activeMix * 0.55, listenMix * 0.35, 0.22);
+      const energy = Math.max(speakMix * (0.8 + 0.2 * vocalWave), micMix * 0.72, activeMix * 0.55, listenMix * 0.35, 0.22);
 
-      // Clear expansion & speed boost when JARVIS speaks
+      // Clear expansion & speed boost when JARVIS speaks or hears human voice
       const idleBreath = 1.0 + 0.016 * Math.sin(t * 1.8);
-      const listenBoost = listenMix * (0.04 + 0.015 * Math.sin(t * 4.2));
+      const listenBoost = listenMix * (0.04 + 0.015 * Math.sin(t * 4.2)) + micMix * 0.075;
       const speakExpansion = speakMix * (0.24 + 0.11 * vocalWave);
       const targetScale = (1.0 - dockLerp * 0.36) * (idleBreath + listenBoost + speakExpansion);
 
@@ -595,17 +623,17 @@ export function GoldenCoreCanvas({
       cloudMat.opacity = (0.72 + energy * 0.22) * opacityMul;
       cloudMat.size = 0.032 + speakMix * 0.01 * vocalWave;
       tickMat.opacity = (0.38 + speakMix * 0.35) * opacityMul;
-      rayMat.opacity = (0.28 + speakMix * 0.56 + listenMix * 0.12) * opacityMul;
-      eqMat.opacity = (0.14 + speakMix * 0.68 + listenMix * 0.12) * opacityMul;
+      rayMat.opacity = (0.28 + speakMix * 0.56 + listenMix * 0.12 + micMix * 0.22) * opacityMul;
+      eqMat.opacity = (0.14 + speakMix * 0.68 + listenMix * 0.12 + micMix * 0.48) * opacityMul;
       eqMat.color.lerp(tgtCore, Math.min(1, dt * 5));
 
       const eqAttr = eqGeo.getAttribute("position") as THREE.BufferAttribute;
       const eqArr = eqAttr.array as Float32Array;
       for (let i = 0; i < eqCount; i++) {
         const a = (i / eqCount) * Math.PI * 2;
-        const spec = 0.4 + 0.6 * Math.abs(Math.sin(t * (4.0 + speakMix * 12.0) + i * 0.45) * Math.cos(t * 7.2 - i * 0.22));
+        const spec = 0.4 + 0.6 * Math.abs(Math.sin(t * (4.0 + speakMix * 12.0 + micMix * 9.0) + i * 0.45) * Math.cos(t * 7.2 - i * 0.22));
         const rStart = 1.15;
-        const rEnd = rStart + 0.04 + spec * (0.04 + speakMix * 0.26 + listenMix * 0.05);
+        const rEnd = rStart + 0.04 + spec * (0.04 + speakMix * 0.26 + micMix * 0.22 + listenMix * 0.05);
         eqArr[i * 6] = Math.cos(a) * rStart;
         eqArr[i * 6 + 1] = Math.sin(a) * rStart;
         eqArr[i * 6 + 2] = 0;

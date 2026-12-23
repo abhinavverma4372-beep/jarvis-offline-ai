@@ -161,6 +161,47 @@ interface ReminderItem {
   triggered: number;
 }
 
+interface InputDeviceInfo {
+  index: number;
+  name: string;
+  samplerate: number;
+  channels: number;
+  is_default: boolean;
+}
+
+interface CachedModelInfo {
+  id: string;
+  label: string;
+  cached: boolean;
+}
+
+interface VoiceActivityState {
+  state: "idle" | "listening" | "hearing" | "transcribing";
+  level: number;
+  vad_prob: number;
+  engine: string;
+  compute_device: string;
+  last_latency_ms: number;
+  last_confidence: number;
+}
+
+interface VoiceInfoState {
+  status: string;
+  speech_state: string;
+  engine: string;
+  compute_device: string;
+  cuda_available: boolean;
+  model_pref: string;
+  language_pref: string;
+  sensitivity: string;
+  device_pref: string;
+  barge_in_enabled: boolean;
+  last_latency_ms: number;
+  last_confidence: number;
+  input_devices: InputDeviceInfo[];
+  cached_models: CachedModelInfo[];
+}
+
 interface CommandArtifact {
   type: "pdf" | "pptx" | "image" | "code" | "model3d";
   name: string;
@@ -215,6 +256,16 @@ export function App() {
 
   const [connected, setConnected] = useState(false);
   const [voiceStatus, setVoiceStatus] = useState("off");
+  const [voiceActivity, setVoiceActivity] = useState<VoiceActivityState>({
+    state: "idle",
+    level: 0,
+    vad_prob: 0,
+    engine: "faster_whisper",
+    compute_device: "cuda",
+    last_latency_ms: 0,
+    last_confidence: 0,
+  });
+  const [voiceInfo, setVoiceInfo] = useState<VoiceInfoState | null>(null);
   const [clapStatus, setClapStatus] = useState("off");
   const [speaker, setSpeaker] = useState<{
     speaking: boolean;
@@ -316,6 +367,11 @@ export function App() {
   const [ollamaUrlInput, setOllamaUrlInput] = useState("http://127.0.0.1:11434");
   const [ttsVoiceInput, setTtsVoiceInput] = useState("");
   const [ttsRateInput, setTtsRateInput] = useState(178);
+  const [sttModelInput, setSttModelInput] = useState("auto");
+  const [sttLanguageInput, setSttLanguageInput] = useState("auto");
+  const [sttSensitivityInput, setSttSensitivityInput] = useState("balanced");
+  const [sttDeviceInput, setSttDeviceInput] = useState("");
+  const [sttBargeInInput, setSttBargeInInput] = useState(false);
   const [ollamaStartMsg, setOllamaStartMsg] = useState("");
   const [ytHandle, setYtHandle] = useState("@jarvis_ai_spark");
   const [pinInput, setPinInput] = useState("");
@@ -340,6 +396,11 @@ export function App() {
     if (typeof p.tts_voice === "string") setTtsVoiceInput(p.tts_voice);
     if (typeof p.tts_rate === "number") setTtsRateInput(p.tts_rate);
     if (typeof p.youtube_handle === "string") setYtHandle(p.youtube_handle);
+    if (typeof p.stt_model === "string") setSttModelInput(p.stt_model || "auto");
+    if (typeof p.stt_language === "string") setSttLanguageInput(p.stt_language || "auto");
+    if (typeof p.stt_sensitivity === "string") setSttSensitivityInput(p.stt_sensitivity || "balanced");
+    if (typeof p.stt_device === "string") setSttDeviceInput(p.stt_device || "");
+    if (p.stt_barge_in !== undefined) setSttBargeInInput(Boolean(p.stt_barge_in));
   }, []);
 
   const flashIsland = useCallback((text: string) => {
@@ -403,6 +464,7 @@ export function App() {
           if (msg.memories) setMemories(msg.memories);
           if (msg.reminders) setReminders(msg.reminders);
           setVoiceStatus(msg.voice_status);
+          if (msg.voice) setVoiceInfo(msg.voice);
           if (msg.speaker) setSpeaker(msg.speaker);
           setHistory(msg.history || []);
           setScreenshots(msg.screenshots || []);
@@ -415,6 +477,7 @@ export function App() {
           if (msg.brain) setBrain(msg.brain);
           if (msg.personalization) syncPersonalization(msg.personalization);
           setVoiceStatus(msg.voice_status);
+          if (msg.voice) setVoiceInfo(msg.voice);
           if (msg.speaker) setSpeaker(msg.speaker);
         } else if (msg.type === "scroller") {
           setScroller(msg.scroller);
@@ -426,6 +489,9 @@ export function App() {
           setClapStatus(msg.status);
         } else if (msg.type === "voice_status") {
           setVoiceStatus(msg.status);
+          if (msg.voice) setVoiceInfo(msg.voice);
+        } else if (msg.type === "voice_activity" && msg.activity) {
+          setVoiceActivity(msg.activity);
         } else if (msg.type === "speaker") {
           setSpeaker((prev) => ({ ...prev, speaking: msg.speaking, muted: msg.muted }));
         } else if (msg.type === "subtitle") {
@@ -642,6 +708,7 @@ export function App() {
     const d = await r.json();
     if (d.brain) setBrain(d.brain);
     if (d.personalization) syncPersonalization(d.personalization);
+    if (d.voice) setVoiceInfo(d.voice);
     if (Array.isArray(d.available_voices)) {
       setSpeaker((prev) => ({ ...prev, available_voices: d.available_voices }));
     }
@@ -720,6 +787,8 @@ export function App() {
           dockedRight={tab === "chat"}
           showConstellation={tab === "chat"}
           holoTheme={holoTheme}
+          voiceLevel={voiceActivity.level}
+          voiceHearing={voiceActivity.state === "hearing" || voiceActivity.state === "transcribing"}
         />
       )}
 
@@ -797,11 +866,24 @@ export function App() {
           <div className="top-right">
             <button
               type="button"
-              className={`pill-btn ${voiceStatus === "listening" ? "listening" : ""}`}
+              className={`pill-btn ${
+                voiceActivity.state === "hearing"
+                  ? "hearing"
+                  : voiceActivity.state === "transcribing"
+                  ? "decoding"
+                  : voiceStatus === "listening"
+                  ? "listening"
+                  : ""
+              }`}
               onClick={toggleMic}
+              title={voiceInfo?.engine || "Toggle Voice Microphone"}
             >
               {voiceStatus === "listening" ? <Mic size={14} /> : <MicOff size={14} />}
-              {voiceStatus === "listening"
+              {voiceActivity.state === "hearing"
+                ? "Hearing..."
+                : voiceActivity.state === "transcribing"
+                ? "Decoding..."
+                : voiceStatus === "listening"
                 ? "Listening"
                 : voiceStatus === "no_mic"
                 ? "No Mic"
@@ -881,6 +963,32 @@ export function App() {
                   <Zap size={13} color="#ffb703" /> {scroller.active ? "Stop Auto-Scroll" : "Auto-Scroll Shorts"}
                 </button>
               </div>
+
+              {voiceStatus === "listening" && (
+                <div className="asr-telemetry-strip mono">
+                  <span>
+                    {voiceActivity.state === "hearing"
+                      ? "● SPEECH LOCK"
+                      : voiceActivity.state === "transcribing"
+                      ? "◉ NEURAL DECODE"
+                      : "◎ SILERO VAD"}
+                  </span>
+                  <div className="vu-meter-track" aria-hidden="true">
+                    <div
+                      className="vu-meter-fill"
+                      style={{ width: `${Math.min(100, Math.max(4, Math.round(voiceActivity.level * 100)))}%` }}
+                    />
+                  </div>
+                  <span>
+                    {voiceActivity.engine !== "none" ? voiceActivity.engine.replace("faster_whisper:", "WHISPER ") : voiceInfo?.engine || "WHISPER"}
+                  </span>
+                  {voiceActivity.last_latency_ms > 0 && (
+                    <span style={{ color: "#6ee7b7" }}>
+                      {voiceActivity.last_latency_ms}ms · {Math.round(voiceActivity.last_confidence * 100)}%
+                    </span>
+                  )}
+                </div>
+              )}
             </div>
           </main>
         )}
@@ -1796,6 +1904,131 @@ export function App() {
                 <div className="mono" style={{ fontSize: 11, color: "#94a3b8" }}>
                   Engine: {brain.engine} · Ollama Local:{" "}
                   {brain.ollama_available ? brain.ollama_models.join(", ") : "Not running (using built-in Offline Neural Core)"}
+                </div>
+              </div>
+
+              {/* Acoustic Neural ASR V2.0 (Voice Recognition) */}
+              <div className="metric-box">
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
+                  <span style={{ fontWeight: 600, fontSize: 13 }}>
+                    Acoustic Neural ASR V2.0 (Silero VAD + Whisper GPU)
+                  </span>
+                  <span className="mono" style={{ fontSize: 10.5, color: voiceInfo?.cuda_available ? "#6ee7b7" : "#fcd34d" }}>
+                    {voiceInfo?.cuda_available ? "RTX CUDA ACCELERATED" : "CPU INT8"}
+                  </span>
+                </div>
+
+                <div className="asr-telemetry-strip mono" style={{ marginBottom: 10 }}>
+                  <span>MIC LEVEL</span>
+                  <div className="vu-meter-track" style={{ flex: 1 }}>
+                    <div
+                      className="vu-meter-fill"
+                      style={{ width: `${Math.min(100, Math.round(voiceActivity.level * 100))}%` }}
+                    />
+                  </div>
+                  <span>
+                    VAD {Math.round(voiceActivity.vad_prob * 100)}%
+                    {voiceActivity.last_latency_ms > 0 ? ` · ${voiceActivity.last_latency_ms}ms (${Math.round(voiceActivity.last_confidence * 100)}%)` : ""}
+                  </span>
+                </div>
+
+                <div className="grid-2" style={{ gap: 8, marginBottom: 8 }}>
+                  <div>
+                    <div className="metric-label">Whisper Acoustic Model</div>
+                    <select
+                      className="hud-input"
+                      style={{ width: "100%" }}
+                      value={sttModelInput}
+                      onChange={(e) => {
+                        setSttModelInput(e.target.value);
+                        updateBrainConfig({ stt_model: e.target.value });
+                      }}
+                    >
+                      <option value="auto">Auto (Best Offline Model)</option>
+                      {(voiceInfo?.cached_models || [
+                        { id: "small", label: "Bilingual EN + Hinglish (Recommended)", cached: true },
+                        { id: "small.en", label: "English Ultra-Fast", cached: true },
+                        { id: "base", label: "Compact Lightweight", cached: true },
+                        { id: "large-v3-turbo", label: "Studio Flagship", cached: false },
+                      ]).map((m) => (
+                        <option key={m.id} value={m.id} disabled={!m.cached}>
+                          {m.id} — {m.label} {!m.cached ? "(Not Cached)" : ""}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <div className="metric-label">Language Mode</div>
+                    <select
+                      className="hud-input"
+                      style={{ width: "100%" }}
+                      value={sttLanguageInput}
+                      onChange={(e) => {
+                        setSttLanguageInput(e.target.value);
+                        updateBrainConfig({ stt_language: e.target.value });
+                      }}
+                    >
+                      <option value="auto">Bilingual Auto (English + Hinglish)</option>
+                      <option value="en">English Only Lock (Fastest)</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div className="grid-2" style={{ gap: 8, marginBottom: 8 }}>
+                  <div>
+                    <div className="metric-label">Microphone Input Device</div>
+                    <select
+                      className="hud-input"
+                      style={{ width: "100%" }}
+                      value={sttDeviceInput}
+                      onChange={(e) => {
+                        setSttDeviceInput(e.target.value);
+                        updateBrainConfig({ stt_device: e.target.value });
+                      }}
+                    >
+                      <option value="">Auto (Default System Microphone)</option>
+                      {(voiceInfo?.input_devices || []).map((dev) => (
+                        <option key={`${dev.index}-${dev.name}`} value={String(dev.index)}>
+                          {dev.name} ({dev.samplerate} Hz){dev.is_default ? " [Default]" : ""}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <div className="metric-label">Silero VAD Sensitivity</div>
+                    <select
+                      className="hud-input"
+                      style={{ width: "100%" }}
+                      value={sttSensitivityInput}
+                      onChange={(e) => {
+                        setSttSensitivityInput(e.target.value);
+                        updateBrainConfig({ stt_sensitivity: e.target.value });
+                      }}
+                    >
+                      <option value="high">High (Soft / Far Mic)</option>
+                      <option value="balanced">Balanced (Recommended)</option>
+                      <option value="strict">Strict (Noisy Room Filter)</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div className="row-gap">
+                  <button
+                    type="button"
+                    className={`btn-dark ${sttBargeInInput ? "active" : ""}`}
+                    onClick={() => {
+                      const next = !sttBargeInInput;
+                      setSttBargeInInput(next);
+                      updateBrainConfig({ stt_barge_in: next });
+                    }}
+                  >
+                    Voice Barge-In (Headphones Mode): {sttBargeInInput ? "ON" : "OFF"}
+                  </button>
+                  <span className="mono" style={{ fontSize: 10.5, color: "#94a3b8" }}>
+                    Active: {voiceInfo?.engine || voiceActivity.engine || "standby"}
+                  </span>
                 </div>
               </div>
 

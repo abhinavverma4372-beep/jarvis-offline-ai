@@ -376,9 +376,47 @@ body,
   color: #ffd166;
   box-shadow: 0 0 16px rgba(255, 183, 3, 0.28);
 }
+.pill-btn.hearing {
+  border-color: #00f0ff;
+  color: #a5f3fc;
+  background: rgba(0, 32, 48, 0.85);
+  box-shadow: 0 0 22px rgba(0, 240, 255, 0.45);
+}
+.pill-btn.decoding {
+  border-color: #a855f7;
+  color: #e9d5ff;
+  box-shadow: 0 0 20px rgba(168, 85, 247, 0.4);
+}
 .pill-btn.active {
   border-color: rgba(16, 185, 129, 0.55);
   color: #6ee7b7;
+}
+
+.asr-telemetry-strip {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: rgba(6, 12, 20, 0.72);
+  border: 1px solid rgba(255, 183, 3, 0.24);
+  font-size: 10.5px;
+  color: #cbd5e1;
+}
+
+.vu-meter-track {
+  width: 68px;
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+}
+
+.vu-meter-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #10b981, #00f0ff, #ffb703);
+  transition: width 0.1s ease-out;
 }
 
 /* ==================== HOME VIEW (PURE BLACK + GOLDEN SPHERE) ==================== */
