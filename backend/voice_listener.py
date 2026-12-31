@@ -313,14 +313,22 @@ def list_input_devices() -> list[dict[str, Any]]:
 
 
 def list_cached_whisper_models() -> list[dict[str, Any]]:
-    """Inspect local HuggingFace hub cache for complete Faster-Whisper checkpoints."""
+    """Inspect local HuggingFace hub cache + Handy GGUF models (D:\\HandyModels)."""
     hub = os.path.expanduser("~/.cache/huggingface/hub")
     out: list[dict[str, Any]] = []
+    # Include both linked Handy GGUF models first (Qwen3-ASR 1.7B & Nemotron 3.5 0.6B)
+    try:
+        from .transcribe_gguf import list_handy_gguf_models
+
+        out.extend(list_handy_gguf_models())
+    except Exception:
+        pass
+
     checks = [
-        ("small", "models--Systran--faster-whisper-small", "Bilingual EN + Hinglish (Recommended)"),
-        ("small.en", "models--Systran--faster-whisper-small.en", "English Ultra-Fast"),
-        ("base", "models--Systran--faster-whisper-base", "Compact Lightweight"),
-        ("large-v3-turbo", "models--mobiuslabsgmbh--faster-whisper-large-v3-turbo", "Studio Flagship"),
+        ("small", "models--Systran--faster-whisper-small", "Bilingual EN + Hinglish (Whisper CUDA)"),
+        ("small.en", "models--Systran--faster-whisper-small.en", "English Ultra-Fast (Whisper CUDA)"),
+        ("base", "models--Systran--faster-whisper-base", "Compact Lightweight (Whisper)"),
+        ("large-v3-turbo", "models--mobiuslabsgmbh--faster-whisper-large-v3-turbo", "Studio Flagship (Whisper)"),
     ]
     for model_id, folder, desc in checks:
         snap_root = os.path.join(hub, folder, "snapshots")
@@ -331,7 +339,7 @@ def list_cached_whisper_models() -> list[dict[str, Any]]:
                 if os.path.isfile(os.path.join(rev_dir, "model.bin")):
                     ready = True
                     break
-        out.append({"id": model_id, "label": desc, "cached": ready})
+        out.append({"id": model_id, "label": desc, "cached": ready, "runtime": "faster_whisper"})
     return out
 
 
@@ -531,12 +539,25 @@ class OfflineVoiceListener:
         return self.status
 
     def _load_whisper_model(self):
+        pref = (self.model_pref or "auto").strip()
+
+        # Support Handy's linked GGUF models directly via transcribe.dll (RTX Vulkan GPU)
+        if pref in ("handy-qwen3-asr-1.7b", "handy-nemotron-0.6b"):
+            try:
+                from .transcribe_gguf import HandyGGUFModel
+
+                gm = HandyGGUFModel(pref, prefer_gpu=True)
+                short_dev = "vulkan:RTX3050" if "rtx" in gm.device_label.lower() else gm.device_label
+                self.compute_device = short_dev
+                return gm, pref
+            except Exception:
+                pass  # Fall back cleanly to cached faster-whisper below
+
         from faster_whisper import WhisperModel
 
         _ensure_cuda_dll_dirs()
         has_cuda = _cuda_available()
 
-        pref = (self.model_pref or "auto").strip()
         if pref and pref != "auto" and pref in _MODEL_REPO_MAP:
             ordered = [pref, "small", "small.en", "base", "tiny"]
         else:
@@ -684,7 +705,8 @@ class OfflineVoiceListener:
 
         blocksize = max(512, int(round(sample_rate * 0.032)))  # ~32ms hardware blocks
         has_vad_str = "+SileroVADv6" if vad else "+HybridVAD"
-        self.engine_name = f"faster_whisper:{size} ({self.compute_device} {has_vad_str})"
+        runtime_tag = "handy_gguf" if size.startswith("handy-") else "faster_whisper"
+        self.engine_name = f"{runtime_tag}:{size} ({self.compute_device} {has_vad_str})"
         self.status = "listening"
         self._on_status("listening")
         self._emit_activity("listening", 0.0, 0.0, force=True)
@@ -893,12 +915,22 @@ class OfflineVoiceListener:
         except Exception:
             job_queue.put(None)
             worker.join(timeout=2.0)
+            if hasattr(wm, "close"):
+                try:
+                    wm.close()
+                except Exception:
+                    pass
             if not self._stop_event.is_set():
                 return False
             return True
 
         job_queue.put(None)
         worker.join(timeout=4.0)
+        if hasattr(wm, "close"):
+            try:
+                wm.close()
+            except Exception:
+                pass
         return True
 
     def _run_sapi_powershell(self) -> None:

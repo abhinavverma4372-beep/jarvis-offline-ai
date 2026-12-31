@@ -123,9 +123,28 @@ def test_whisper_confidence_hallucination_and_config() -> None:
     assert "cached_models" in info and "input_devices" in info and "cuda_available" in info
 
 
+def test_handy_gguf_models_linked() -> None:
+    from backend.transcribe_gguf import list_handy_gguf_models
+    from backend.voice_listener import list_cached_whisper_models
+
+    gguf = {m["id"]: m for m in list_handy_gguf_models()}
+    assert "handy-qwen3-asr-1.7b" in gguf and gguf["handy-qwen3-asr-1.7b"]["cached"] is True, gguf
+    assert "handy-nemotron-0.6b" in gguf and gguf["handy-nemotron-0.6b"]["cached"] is True, gguf
+
+    all_ids = {m["id"] for m in list_cached_whisper_models()}
+    assert "handy-qwen3-asr-1.7b" in all_ids and "handy-nemotron-0.6b" in all_ids
+
+    fixed = correct_transcript("Hey Jarvis, OpenGO hot star in my phone")
+    assert "jiohotstar" in fixed.lower(), fixed
+
+    vl = OfflineVoiceListener(on_transcript=lambda t, c: None, on_status=lambda s: None)
+    assert vl.configure(model_pref="handy-qwen3-asr-1.7b") is True
+
+
 if __name__ == "__main__":
     test_phonetic_wake_and_lexicon_corrections()
     test_dynamic_whisper_prompt_and_brain_voice_routing()
     test_streaming_silero_vad_and_audio_conditioning()
     test_whisper_confidence_hallucination_and_config()
-    print("All 4 Acoustic Neural ASR V2.0 tests PASSED.")
+    test_handy_gguf_models_linked()
+    print("All 5 Acoustic Neural ASR V2.0 + Handy GGUF tests PASSED.")

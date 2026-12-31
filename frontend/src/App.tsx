@@ -987,7 +987,11 @@ export function App() {
                     />
                   </div>
                   <span>
-                    {voiceActivity.engine !== "none" ? voiceActivity.engine.replace("faster_whisper:", "WHISPER ") : voiceInfo?.engine || "WHISPER"}
+                    {voiceActivity.engine !== "none"
+                      ? voiceActivity.engine
+                          .replace("faster_whisper:", "WHISPER ")
+                          .replace("handy_gguf:handy-", "HANDY ")
+                      : voiceInfo?.engine || "WHISPER"}
                   </span>
                   {voiceActivity.last_latency_ms > 0 && (
                     <span style={{ color: "#6ee7b7" }}>
@@ -1961,7 +1965,7 @@ export function App() {
 
                 <div className="grid-2" style={{ gap: 8, marginBottom: 8 }}>
                   <div>
-                    <div className="metric-label">Whisper Acoustic Model</div>
+                    <div className="metric-label">Speech Model (Whisper + Handy GGUF)</div>
                     <select
                       className="hud-input"
                       style={{ width: "100%" }}
@@ -1971,12 +1975,14 @@ export function App() {
                         updateBrainConfig({ stt_model: e.target.value });
                       }}
                     >
-                      <option value="auto">Auto (Best Offline Model)</option>
+                      <option value="auto">Auto (Whisper Small CUDA)</option>
                       {(voiceInfo?.cached_models || [
-                        { id: "small", label: "Bilingual EN + Hinglish (Recommended)", cached: true },
-                        { id: "small.en", label: "English Ultra-Fast", cached: true },
-                        { id: "base", label: "Compact Lightweight", cached: true },
-                        { id: "large-v3-turbo", label: "Studio Flagship", cached: false },
+                        { id: "handy-qwen3-asr-1.7b", label: "Qwen3-ASR 1.7B (Handy GGUF · Best EN+HI)", cached: true },
+                        { id: "handy-nemotron-0.6b", label: "Nemotron 3.5 0.6B (Handy GGUF · Fast)", cached: true },
+                        { id: "small", label: "Bilingual EN + Hinglish (Whisper CUDA)", cached: true },
+                        { id: "small.en", label: "English Ultra-Fast (Whisper CUDA)", cached: true },
+                        { id: "base", label: "Compact Lightweight (Whisper)", cached: true },
+                        { id: "large-v3-turbo", label: "Studio Flagship (Whisper)", cached: false },
                       ]).map((m) => (
                         <option key={m.id} value={m.id} disabled={!m.cached}>
                           {m.id} — {m.label} {!m.cached ? "(Not Cached)" : ""}
