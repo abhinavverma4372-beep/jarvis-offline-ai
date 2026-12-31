@@ -162,7 +162,8 @@ def open_whatsapp_desktop(phone: str = "", message: str = "") -> bool:
 
 
 def open_target(target: str) -> str:
-    t = re.sub(r"\b(?:please|the|app|website|site)\b", " ", target.lower()).strip()
+    clean_raw = target.strip(" \t\r\n.,!?;:")
+    t = re.sub(r"\b(?:please|the|app|website|site)\b", " ", clean_raw.lower()).strip(" \t\r\n.,!?;:")
     t = re.sub(r"\s+", " ", t)
     wa_target = re.sub(r"\s+(?:on|in)\s+(?:my\s+)?(?:laptop|pc|computer|desktop)$", "", t).strip()
     if wa_target in ("whatsapp", "whats app", "whatsapp desktop") and open_whatsapp_desktop():

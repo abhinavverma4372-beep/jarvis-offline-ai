@@ -589,11 +589,39 @@ class OfflineVoiceListener:
         import numpy as np
 
         if src_rate == 16000 or len(chunk) == 0:
-            return chunk
-        n_out = max(1, int(round(len(chunk) * 16000.0 / src_rate)))
-        x_old = np.linspace(0.0, 1.0, len(chunk), endpoint=False)
+            return np.asarray(chunk, dtype=np.float32)
+        arr = np.asarray(chunk, dtype=np.float32)
+        # Anti-aliased polyphase resampling (eliminates consonant aliasing on 48kHz / 44.1kHz Intel mics)
+        try:
+            from math import gcd
+            from scipy import signal
+
+            g = gcd(16000, int(src_rate))
+            up, down = 16000 // g, int(src_rate) // g
+            if down <= 1000:
+                return signal.resample_poly(arr, up, down).astype(np.float32)
+        except Exception:
+            pass
+        n_out = max(1, int(round(len(arr) * 16000.0 / src_rate)))
+        x_old = np.linspace(0.0, 1.0, len(arr), endpoint=False)
         x_new = np.linspace(0.0, 1.0, n_out, endpoint=False)
-        return np.interp(x_new, x_old, chunk).astype(np.float32)
+        return np.interp(x_new, x_old, arr).astype(np.float32)
+
+    @staticmethod
+    def _condition_audio_for_gguf(audio):
+        """Clean Handy-identical PCM for Qwen3-ASR / Nemotron GGUF (no aggressive AGC or phase-shifting HPF)."""
+        import numpy as np
+
+        arr = np.asarray(audio, dtype=np.float32).reshape(-1)
+        if len(arr) == 0:
+            return arr
+        if float(np.std(arr)) > 1e-4:
+            arr = arr - float(np.mean(arr))
+            peak = float(np.max(np.abs(arr)))
+            if peak > 0.96:
+                arr = (arr * (0.95 / peak)).astype(np.float32)
+        pad = np.zeros(2560, dtype=np.float32)
+        return np.concatenate([pad, arr, pad])
 
     @staticmethod
     def _condition_audio_for_whisper(audio):
@@ -652,11 +680,12 @@ class OfflineVoiceListener:
             return True
         return False
 
-    def _resolve_stream_settings(self, sd: Any) -> tuple[Optional[int | str], int]:
-        """Resolve microphone index and native sample rate safely (mock-friendly)."""
+    def _resolve_stream_settings(self, sd: Any) -> tuple[Optional[int | str], int, int]:
+        """Resolve microphone index, native sample rate, and channels — preferring crisp Windows WASAPI 48kHz."""
         dev_pref = (self.device_pref or "").strip()
         selected_dev: Optional[int | str] = None
         default_sr = 16000
+        channels = 1
 
         if dev_pref and dev_pref.lower() != "auto":
             for d in list_input_devices():
@@ -665,6 +694,29 @@ class OfflineVoiceListener:
                     default_sr = d["samplerate"]
                     break
         else:
+            # Prefer Windows WASAPI Microphone Array (matches Handy's crisp 48kHz capture instead of MME 44.1kHz)
+            try:
+                all_devs = sd.query_devices()
+                apis = sd.query_hostapis()
+                if all_devs is not None and not isinstance(all_devs, dict) and apis is not None and not isinstance(apis, dict):
+                    devs_seq = list(all_devs)
+                    apis_seq = list(apis)
+                    def_in = sd.default.device[0] if isinstance(sd.default.device, (list, tuple)) else None
+                    def_name = str(devs_seq[def_in]["name"]).lower() if def_in is not None and 0 <= def_in < len(devs_seq) else ""
+                    base_match = def_name.split("(")[0].strip() or "microphone array"
+                    for idx, d in enumerate(devs_seq):
+                        if int(d.get("max_input_channels") or 0) <= 0:
+                            continue
+                        api_name = str(apis_seq[int(d.get("hostapi", 0))].get("name", "")).lower()
+                        dname = str(d.get("name", "")).lower()
+                        if "wasapi" in api_name and base_match in dname:
+                            selected_dev = idx
+                            default_sr = int(float(d.get("default_samplerate") or 48000))
+                            channels = min(2, int(d.get("max_input_channels") or 1))
+                            return selected_dev, default_sr, channels
+            except Exception:
+                pass
+
             dev_info = sd.query_devices(kind="input")
             default_sr = int(float(dev_info.get("default_samplerate") or 16000))
 
@@ -677,7 +729,7 @@ class OfflineVoiceListener:
         except Exception:
             sample_rate = default_sr
 
-        return selected_dev, sample_rate
+        return selected_dev, sample_rate, channels
 
     def _run_whisper_vad(self) -> bool:
         """Listen continuously via Silero VAD + async CUDA/CPU faster-whisper worker."""
@@ -692,7 +744,7 @@ class OfflineVoiceListener:
             return False
 
         try:
-            selected_dev, sample_rate = self._resolve_stream_settings(sd)
+            selected_dev, sample_rate, stream_channels = self._resolve_stream_settings(sd)
         except Exception:
             self.status = "no_mic"
             self._on_status("no_mic")
@@ -717,7 +769,12 @@ class OfflineVoiceListener:
             raw_audio = np.concatenate(frames)
             if len(raw_audio) < 6080:  # < 0.38s transient click
                 return
-            conditioned = self._condition_audio_for_whisper(raw_audio)
+            is_gguf = size.startswith("handy-")
+            conditioned = (
+                self._condition_audio_for_gguf(raw_audio)
+                if is_gguf
+                else self._condition_audio_for_whisper(raw_audio)
+            )
 
             init_prompt = (
                 "Hey Jarvis, Jarvis, open YouTube, open WhatsApp, unlock my phone, call my sister, "
@@ -776,6 +833,12 @@ class OfflineVoiceListener:
 
             self.last_latency_ms = latency_ms
             self.last_confidence = conf
+            try:
+                log_p = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "jarvis.log")
+                with open(log_p, "a", encoding="utf-8") as lf:
+                    lf.write(f"[ASR] {self.engine_name} {latency_ms}ms conf={conf} dur={len(raw_audio)/16000:.2f}s -> {txt!r}\n")
+            except Exception:
+                pass
             self._on_transcript(txt, conf)
 
         def _worker_loop() -> None:
@@ -795,7 +858,7 @@ class OfflineVoiceListener:
         worker = threading.Thread(target=_worker_loop, daemon=True)
         worker.start()
 
-        pre_roll: deque[Any] = deque(maxlen=14)  # ~448ms pre-speech lookback
+        pre_roll: deque[Any] = deque(maxlen=20)  # ~640ms pre-speech lookback
         speech_frames: list[Any] = []
         speaking_active = False
         silence_blocks = 0
@@ -808,7 +871,7 @@ class OfflineVoiceListener:
 
         stream_kwargs: dict[str, Any] = {
             "samplerate": sample_rate,
-            "channels": 1,
+            "channels": stream_channels,
             "dtype": "float32",
             "blocksize": blocksize,
         }
@@ -819,7 +882,7 @@ class OfflineVoiceListener:
             with sd.InputStream(**stream_kwargs) as stream:
                 while not self._stop_event.is_set():
                     data, _ = stream.read(blocksize)
-                    raw_chunk = data[:, 0].copy()
+                    raw_chunk = data.mean(axis=1).astype(np.float32) if data.ndim == 2 and data.shape[1] > 1 else data[:, 0].copy()
                     chunk_16k = self._resample_16k(raw_chunk, sample_rate)
 
                     rms = float(np.sqrt(np.mean(chunk_16k * chunk_16k) + 1e-10))
@@ -898,8 +961,8 @@ class OfflineVoiceListener:
                             silence_blocks += 1
                         self._emit_activity("hearing", vu, prob)
 
-                        # End phrase after ~510ms quiet tail (16 blocks) or 12s max utterance
-                        if silence_blocks >= 16 or len(speech_frames) >= 375:
+                        # End phrase after ~768ms quiet tail (24 blocks) or 14s max utterance (keeps natural pauses intact)
+                        if silence_blocks >= 24 or len(speech_frames) >= 437:
                             frames_copy = speech_frames
                             speech_frames = []
                             speaking_active = False

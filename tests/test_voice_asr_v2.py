@@ -140,6 +140,30 @@ def test_handy_gguf_models_linked() -> None:
     vl = OfflineVoiceListener(on_transcript=lambda t, c: None, on_status=lambda s: None)
     assert vl.configure(model_pref="handy-qwen3-asr-1.7b") is True
 
+    # Verify punctuated Qwen3-ASR outputs & repeated wake words route cleanly without stalling Ollama
+    with tempfile.TemporaryDirectory() as td:
+        mem = MemoryStore(
+            db_path=os.path.join(td, "m.db"),
+            personalization_path=os.path.join(td, "p.json"),
+            workspaces_path=os.path.join(td, "w.json"),
+        )
+        rem = ReminderStore(db_path=os.path.join(td, "r.db"))
+        br = JarvisBrain(scroller=UniversalScroller(), speaker=_SilentSpeaker(), memory=mem, reminders=rem)
+
+        r_dup = br.handle_command("Hey Jarvis, hey Jarvis.", source="voice")
+        assert r_dup["intent"] == "wake", r_dup
+
+        r_std = br.handle_command("stop listening", source="voice")
+        assert r_std["intent"] == "standby", r_std
+
+        with patch("backend.automator.webbrowser.open") as m_web:
+            r_yt = br.handle_command("Open YouTube.", source="voice")
+            assert r_yt["intent"] == "open_app" and "Unknown" not in r_yt["reply"], r_yt
+            m_web.assert_called_with("https://www.youtube.com")
+
+            r_chain = br.handle_command("Open Chrome and then in Chrome, open YouTube.", source="voice")
+            assert r_chain["intent"] == "chained_command", r_chain
+
 
 if __name__ == "__main__":
     test_phonetic_wake_and_lexicon_corrections()

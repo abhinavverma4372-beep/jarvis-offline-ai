@@ -198,16 +198,43 @@ class JarvisBrain:
         wake_alt = "|".join(
             [r"j\.?a\.?r\.?v\.?i\.?s\.?", "jervis", "javis", "jarves", re.escape(wake_phrase or "jarvis")]
         )
-        lower = re.sub(rf"^(?:hey\s+|hi\s+|hello\s+|ok\s+)?(?:{wake_alt})[,\s:-]*", "", text.lower()).strip()
+        # Strip REPEATED wake prefixes (e.g. "Hey Jarvis, hey Jarvis.") and trailing punctuation (from Qwen3-ASR)
+        lower = text.lower().strip()
+        while True:
+            next_lower = re.sub(rf"^(?:hey\s+|hi\s+|hello\s+|ok\s+)?(?:{wake_alt})[,\s:.\-!?]*", "", lower).strip()
+            if next_lower == lower:
+                break
+            lower = next_lower
+        lower = lower.strip(" \t\r\n.,!?;:")
         if not lower:
             self.wake_until = time.monotonic() + 22.0
             name = self.memory.personalization.get("user_name", "Sir")
             return self._finish(text, "wake", f"Yes {name}, I am listening.", "wake", source=source)
 
-        # Quick verbal voice-interrupt
+        # Quick verbal voice-interrupt / standby
         if lower in ("stop talking", "stop speaking", "be quiet", "shut up", "silence"):
             self.speaker.stop_speaking()
             return self._finish(text, "stop_speaking", "Standing by.", "tts:stop", speak=False, source=source)
+        if lower in ("stop listening", "go to sleep", "standby mode"):
+            self.wake_until = 0.0
+            return self._finish(text, "standby", "Standing by, Sir.", "wake:standby", source=source)
+
+        # Split chained "X and then Y" voice commands (e.g. "Open Chrome and then in Chrome, open YouTube.")
+        if re.search(r"\band\s+then\b", lower) and len(lower) < 120:
+            parts = [p.strip(" \t\r\n.,!?;:") for p in re.split(r"\band\s+then\b", lower, maxsplit=1)]
+            if len(parts) == 2 and parts[0] and parts[1]:
+                part2 = re.sub(r"^(?:in|on)\s+[a-z0-9 ]+,\s*", "", parts[1]).strip()
+                r1 = self.handle_command(parts[0], source="chain")
+                r2 = self.handle_command(part2, source="chain")
+                if r1.get("intent") != "offline_fallback" and r2.get("intent") != "offline_fallback":
+                    return self._finish(
+                        text,
+                        "chained_command",
+                        f"{r1['reply']} {r2['reply']}".strip(),
+                        f"chain:{r1['action']}+{r2['action']}",
+                        speak=False,
+                        source=source,
+                    )
 
         # Passively capture personal facts stated naturally (restored across sessions)
         self.memory.maybe_capture_personal_fact(text)

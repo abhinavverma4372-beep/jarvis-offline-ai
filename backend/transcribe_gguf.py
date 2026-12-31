@@ -371,18 +371,11 @@ class HandyGGUFModel:
                 lang_bytes = language.encode("utf-8")
                 rp.language = lang_bytes
 
-            # Pass context prompt & vocabulary terms (each model uses whichever it supports)
-            prompt_bytes = initial_prompt.encode("utf-8") if initial_prompt else None
-            if prompt_bytes and "qwen3" in self.model_id:
-                rp.prompt = prompt_bytes
-
-            vocab_arr = None
-            if hotwords and "nemotron" in self.model_id:
-                terms = [t.strip().encode("utf-8") for t in hotwords.split(",") if t.strip()][:24]
-                if terms:
-                    vocab_arr = (ctypes.c_char_p * len(terms))(*terms)
-                    rp.vocabulary = vocab_arr
-                    rp.n_vocabulary = len(terms)
+            # IMPORTANT: Do NOT pass Whisper-style long initial_prompt into Qwen3-ASR 1.7B — on short commands
+            # Qwen3-ASR echoes prompt words (e.g. "by Sir, brother, mom, dad..."). Handy itself runs prompt=None.
+            rp.prompt = None
+            rp.vocabulary = None
+            rp.n_vocabulary = 0
 
             pcm_ptr = pcm.ctypes.data_as(ctypes.POINTER(ctypes.c_float))
             rc = self._lib.transcribe_run(self._session, pcm_ptr, len(pcm), ctypes.byref(rp))
