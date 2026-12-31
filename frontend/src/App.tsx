@@ -250,6 +250,10 @@ export function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [spotlightOpen, setSpotlightOpen] = useState(false);
   const [holoTheme, setHoloTheme] = useState<HoloTheme>("gold");
+
+  useEffect(() => {
+    document.documentElement.dataset.spectrum = holoTheme;
+  }, [holoTheme]);
   const [viewport3DModel, setViewport3DModel] = useState<string | null>(null);
   const [viewport3DMode, setViewport3DMode] = useState<RenderMode>("armor");
   const [viewport3DExplode, setViewport3DExplode] = useState(0);
@@ -804,6 +808,7 @@ export function App() {
       )}
 
       <div className="app-shell">
+        {(tab === "dashboard" || tab === "chat") && <div className="hud-ambient-grid" aria-hidden="true" />}
         {/* Top Bar matching the video: Settings/Spotlight left | Home/Chat/Dashboard center | Voice/Panic right */}
         <header className="top-bar">
           <div className="top-left">
@@ -906,6 +911,8 @@ export function App() {
             <div className="stark-home-corners mono" aria-hidden="true">
               <div className="stark-corner tl" />
               <div className="stark-corner tr" />
+              <div className="stark-corner bl" />
+              <div className="stark-corner br" />
               <div className="stark-home-tag tl">STARK OS // J.A.R.V.I.S. V10.0</div>
               <div className="stark-home-tag tr">
                 {telemetry.gpu_percent !== null && telemetry.gpu_percent !== undefined
@@ -1750,7 +1757,7 @@ export function App() {
           <div className="modal-card" onClick={(e) => e.stopPropagation()}>
             <div className="panel-head">
               <span className="panel-title">
-                <Settings size={16} color="#ffb703" /> J.A.R.V.I.S. V6.5 Settings
+                <Settings size={16} color="var(--accent)" /> J.A.R.V.I.S. OS V10.0 Settings
               </span>
               <button type="button" className="icon-btn" onClick={() => setSettingsOpen(false)}>
                 <X size={15} />
@@ -1758,6 +1765,26 @@ export function App() {
             </div>
 
             <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+              {/* Stark Quantum Design System Spectrum */}
+              <div className="metric-box">
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                  <span style={{ fontWeight: 600, fontSize: 13 }}>
+                    Stark Quantum Design System Spectrum
+                  </span>
+                  <div className="row-gap">
+                    {(["gold", "cyan", "crimson"] as const).map((sp) => (
+                      <button
+                        key={sp}
+                        type="button"
+                        className={`btn-dark ${holoTheme === sp ? "active" : ""}`}
+                        onClick={() => setHoloTheme(sp)}
+                      >
+                        {sp === "gold" ? "Stark Gold" : sp === "cyan" ? "Arc Cyan" : "Mark Crimson"}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
               {/* Personalization & Offline Brain */}
               <div className="metric-box">
                 <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 8 }}>
@@ -2175,7 +2202,7 @@ export function App() {
                     setShowSplash(true);
                   }}
                 >
-                  <RotateCcw size={13} /> Replay J.A.R.V.I.S. V6.5 Boot Splash
+                  <RotateCcw size={13} /> Replay J.A.R.V.I.S. V10.0 Boot Sequence
                 </button>
               </div>
             </div>

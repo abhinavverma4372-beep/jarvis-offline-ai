@@ -47,14 +47,15 @@ export function BootSplash({ onComplete }: BootSplashProps) {
     <div className={`boot-splash ${fading ? "fade-out" : ""}`}>
       <div className="boot-grid-bg" />
       <div className="boot-card">
+        <div className="boot-scan-beam" aria-hidden="true" />
         <span className="corner tl" />
         <span className="corner tr" />
         <span className="corner bl" />
         <span className="corner br" />
 
         <div className="boot-left">
-          <div className="boot-title">J.A.R.V.I.S. V6.5</div>
-          <div className="boot-subtitle">UNIVERSAL COGNITIVE OS &amp; CORE ACCELERATOR</div>
+          <div className="boot-title">J.A.R.V.I.S. OS V10.0</div>
+          <div className="boot-subtitle">STARK NEURAL HUD · ACOUSTIC CUDA &amp; SPATIAL CORE</div>
 
           <div className="boot-log">
             {BOOT_LINES.slice(0, visibleLines).map((line, idx) => (

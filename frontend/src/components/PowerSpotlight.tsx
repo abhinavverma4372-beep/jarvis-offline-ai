@@ -46,6 +46,10 @@ export function PowerSpotlight({ open, onClose, onExecute }: PowerSpotlightProps
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div className="spotlight-card" onClick={(e) => e.stopPropagation()}>
+        <div className="spotlight-meta mono">
+          <span>STARK COMMAND PALETTE // NEURAL ROUTER</span>
+          <span>CTRL+SPACE · ESC</span>
+        </div>
         <form onSubmit={submit} className="spotlight-bar">
           <Command size={16} color="#ffb703" />
           <input
